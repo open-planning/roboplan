@@ -80,7 +80,7 @@ void init_simple_ik(nanobind::module_& m) {
             return solution;
           },
           nanobind::call_guard<nanobind::gil_scoped_release>(), "goals"_a, "q_start"_a,
-          "Solves inverse kinematics (multiple goal) from a full configuration), "
+          "Solves inverse kinematics (multiple goal) from a full configuration, "
           "whose joints outside the group stay there.")
       .def("setRngSeed", &SimpleIk::setRngSeed,
            "Sets the seed for the solver's random number generator (RNG), used to draw restart "

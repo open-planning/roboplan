@@ -3,7 +3,6 @@ from typing import Annotated, overload
 
 import numpy
 from numpy.typing import NDArray
-
 import roboplan.core._core_ext
 
 
@@ -100,13 +99,13 @@ class SimpleIk:
     @overload
     def solveIk(self, goal: roboplan.core._core_ext.CartesianConfiguration, q_start: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None:
         """
-        Solves inverse kinematics (single goal) from a full configuration (size model.nq), whose joints outside the group stay there. Returns the full configuration, or None if the solve failed.
+        Solves inverse kinematics (single goal) from a full configuration, whose joints outside the group stay there.
         """
 
     @overload
     def solveIk(self, goals: Sequence[roboplan.core._core_ext.CartesianConfiguration], q_start: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None:
         """
-        Solves inverse kinematics (multiple goal) from a full configuration (size model.nq), whose joints outside the group stay there. Returns the full configuration, or None if the solve failed.
+        Solves inverse kinematics (multiple goal) from a full configuration, whose joints outside the group stay there.
         """
 
     def setRngSeed(self, seed: int) -> None:
