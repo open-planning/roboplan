@@ -103,9 +103,10 @@ bool SimpleIk::solveIk(const std::vector<CartesianConfiguration>& goals,
   return true;
 }
 
-std::optional<Eigen::VectorXd>
-SimpleIk::solve(const std::vector<CartesianConfiguration>& goals, SceneContext& context,
-                const Eigen::VectorXd& q_start, std::chrono::steady_clock::time_point start_time) {
+std::optional<Eigen::VectorXd> SimpleIk::solve(const std::vector<CartesianConfiguration>& goals,
+                                               SceneContext& context,
+                                               const Eigen::VectorXd& q_start,
+                                               std::chrono::steady_clock::time_point start_time) {
   const std::chrono::duration<double> timeout(options_.max_time);
   context.setRngSeed(static_cast<unsigned int>(rng_gen_()));
 

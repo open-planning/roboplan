@@ -107,9 +107,9 @@ private:
   /// @param start_time When the solve started, for the time budget.
   /// @return The full configuration reaching the goals, or nullopt if there is none.
   /// @throws std::runtime_error if a goal frame is unknown, or no restart configuration is found.
-  std::optional<Eigen::VectorXd>
-  solve(const std::vector<CartesianConfiguration>& goals, SceneContext& context,
-        const Eigen::VectorXd& q_start, std::chrono::steady_clock::time_point start_time);
+  std::optional<Eigen::VectorXd> solve(const std::vector<CartesianConfiguration>& goals,
+                                       SceneContext& context, const Eigen::VectorXd& q_start,
+                                       std::chrono::steady_clock::time_point start_time);
 
   /// @brief Re-solves the current step so joints that would cross their position limits land
   /// exactly on their bound while the remaining joints take up the task.
