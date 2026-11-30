@@ -169,4 +169,67 @@ TEST_F(RoboPlanSimpleIkTest, RestartsOnlyRandomizeGroupJoints) {
   EXPECT_FALSE(scene->hasCollisions(q_solution));
 }
 
+TEST_F(RoboPlanSimpleIkTest, SolveIkFromFullConfiguration) {
+  // The joints outside the group must come from q_start, not from the scene's current state,
+  // which the solve must leave unchanged.
+
+  // Plan with every arm joint except the shoulder pan, held at 1.0 in q_start but at zero in the
+  // scene.
+  const std::string sub_group_name = "arm_without_pan";
+  ASSERT_TRUE(scene->addGroupFromChain(sub_group_name, "shoulder_link", "tool0").has_value());
+  const Eigen::VectorXd q_arm{{1.0, -1.0, 1.0, -1.5, -1.5, 0.0}};
+  const auto q_goal = scene->toFullJointPositions(kGroupName, q_arm);
+  const Eigen::VectorXd q_scene = scene->getCurrentJointPositions();
+  ASSERT_NE(q_scene[0], q_goal[0]);
+
+  // The goal is reachable by the 5-DOF group only with the pan joint at 1.0.
+  CartesianConfiguration goal;
+  goal.base_frame = kBaseFrame;
+  goal.tip_frame = kTipFrame;
+  goal.tform = scene->forwardKinematics(q_goal, kTipFrame, kBaseFrame);
+
+  SimpleIkOptions options;
+  options.group_name = sub_group_name;
+  options.max_time = kMaxSolveTime;
+  auto ik = std::make_unique<SimpleIk>(scene, options);
+  ik->setRngSeed(286);
+
+  // Start from the pan at 1.0 and the rest of the arm at zero.
+  Eigen::VectorXd q_start = q_scene;
+  q_start[0] = q_goal[0];
+  Eigen::VectorXd q_solution;
+  ASSERT_TRUE(ik->solveIk(goal, q_start, q_solution));
+  ASSERT_EQ(q_solution.size(), q_start.size());
+
+  // The pan joint left at q_start, the goal reached, and the scene untouched.
+  EXPECT_DOUBLE_EQ(q_solution[0], q_start[0]);
+  const auto achieved = scene->forwardKinematics(q_solution, kTipFrame, kBaseFrame);
+  EXPECT_TRUE(achieved.isApprox(goal.tform, 1e-2));
+  EXPECT_TRUE(scene->getCurrentJointPositions().isApprox(q_scene));
+}
+
+TEST_F(RoboPlanSimpleIkTest, SolveIkFromFullConfigurationFailures) {
+  SimpleIkOptions options;
+  options.group_name = kGroupName;
+  options.max_time = kMaxSolveTime;
+  auto ik = std::make_unique<SimpleIk>(scene, options);
+  const Eigen::VectorXd q_start = scene->getCurrentJointPositions();
+  Eigen::VectorXd q_solution;
+
+  // A configuration of the wrong size, and an unknown tip frame, throw like the other overloads.
+  EXPECT_THROW(ik->solveIk(reachableGoal(), Eigen::VectorXd::Zero(1), q_solution),
+               std::runtime_error);
+  CartesianConfiguration unknown_tip;
+  unknown_tip.base_frame = kBaseFrame;
+  unknown_tip.tip_frame = "not_a_frame";
+  EXPECT_THROW(ik->solveIk(unknown_tip, q_start, q_solution), std::runtime_error);
+
+  // An unreachable goal: no solution.
+  auto far = reachableGoal();
+  far.tform(0, 3) += 10.0;
+  options.max_time = 0.05;
+  ik = std::make_unique<SimpleIk>(scene, options);
+  EXPECT_FALSE(ik->solveIk(std::vector<CartesianConfiguration>{far}, q_start, q_solution));
+}
+
 }  // namespace roboplan

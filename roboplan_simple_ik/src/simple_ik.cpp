@@ -1,6 +1,8 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
+#include <string>
 
 #include <roboplan/core/math_utils.hpp>
 #include <roboplan/core/scene_context.hpp>
@@ -61,11 +63,50 @@ SimpleIk::SimpleIk(const std::shared_ptr<Scene> scene, const SimpleIkOptions& op
 bool SimpleIk::solveIk(const std::vector<CartesianConfiguration>& goals,
                        const JointConfiguration& start, JointConfiguration& solution) {
   const auto start_time = std::chrono::steady_clock::now();
-  const std::chrono::duration<double> timeout(options_.max_time);
 
   // Snapshot the scene into a private context for this solve, so solves can run
-  // concurrently on one Scene.
+  // concurrently on one Scene. Its positions supply the joints outside the group.
   SceneContext context(*scene_);
+
+  solution = start;
+  const auto q_start = context.toFullJointPositions(options_.group_name, start.positions);
+  const auto q = solve(goals, context, q_start, start_time);
+  if (!q.has_value()) {
+    return false;
+  }
+  solution.positions = q.value()(joint_group_info_.q_indices);
+  return true;
+}
+
+bool SimpleIk::solveIk(const std::vector<CartesianConfiguration>& goals,
+                       const Eigen::VectorXd& q_start, Eigen::VectorXd& solution) {
+  const auto start_time = std::chrono::steady_clock::now();
+
+  const auto nq = scene_->getModel().nq;
+  if (q_start.size() != nq) {
+    throw std::runtime_error("Could not solve IK: expected " + std::to_string(nq) +
+                             " configuration values (model.nq), got " +
+                             std::to_string(q_start.size()) + ".");
+  }
+
+  // Snapshot the scene into a private context for this solve, with q_start, not the scene's
+  // current state, supplying the joints outside the group.
+  SceneContext context(*scene_);
+  context.setJointPositions(q_start);
+
+  solution = q_start;
+  const auto q = solve(goals, context, q_start, start_time);
+  if (!q.has_value()) {
+    return false;
+  }
+  solution = q.value();
+  return true;
+}
+
+std::optional<Eigen::VectorXd>
+SimpleIk::solve(const std::vector<CartesianConfiguration>& goals, SceneContext& context,
+                const Eigen::VectorXd& q_start, std::chrono::steady_clock::time_point start_time) {
+  const std::chrono::duration<double> timeout(options_.max_time);
   context.setRngSeed(static_cast<unsigned int>(rng_gen_()));
 
   const auto& model = scene_->getModel();
@@ -74,8 +115,7 @@ bool SimpleIk::solveIk(const std::vector<CartesianConfiguration>& goals,
   const auto& q_indices = joint_group_info_.q_indices;
   const auto& v_indices = joint_group_info_.v_indices;
 
-  solution = start;
-  auto q = context.toFullJointPositions(options_.group_name, start.positions);
+  auto q = q_start;
 
   // Pre-compute the frame IDs and resize relevant matrices.
   const auto n_frames = goals.size();
@@ -179,14 +219,13 @@ bool SimpleIk::solveIk(const std::vector<CartesianConfiguration>& goals,
         if (!options_.check_collisions || !context.hasCollisions(q)) {
           // Return immediately if requested.
           if (options_.fast_return) {
-            solution.positions = q(q_indices);
-            return true;
+            return q;
           }
 
           // Otherwise keep the closest solution so far, then restart.
           const double dist = (q(q_indices) - q_seed(q_indices)).squaredNorm();
           if (!nearest_solution.has_value() || dist < nearest_distance) {
-            nearest_solution = q(q_indices);
+            nearest_solution = q;
             nearest_distance = dist;
           }
           break;
@@ -219,12 +258,7 @@ bool SimpleIk::solveIk(const std::vector<CartesianConfiguration>& goals,
     ++attempt;
   }
 
-  if (nearest_solution.has_value()) {
-    solution.positions = nearest_solution.value();
-    return true;
-  } else {
-    return false;
-  }
+  return nearest_solution;
 }
 
 bool SimpleIk::saturateStep(const Eigen::VectorXd& q) {

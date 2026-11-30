@@ -1,4 +1,8 @@
+#include <optional>
+
+#include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -52,6 +56,32 @@ void init_simple_ik(nanobind::module_& m) {
                &SimpleIk::solveIk),
            nanobind::call_guard<nanobind::gil_scoped_release>(),
            "Solves inverse kinematics (multiple goal).", "goals"_a, "start"_a, "solution"_a)
+      .def(
+          "solveIk",
+          [](SimpleIk& self, const CartesianConfiguration& goal,
+             const Eigen::VectorXd& q_start) -> std::optional<Eigen::VectorXd> {
+            Eigen::VectorXd solution;
+            if (!self.solveIk(goal, q_start, solution)) {
+              return std::nullopt;
+            }
+            return solution;
+          },
+          nanobind::call_guard<nanobind::gil_scoped_release>(), "goal"_a, "q_start"_a,
+          "Solves inverse kinematics (single goal) from a full configuration, "
+          "whose joints outside the group stay there.")
+      .def(
+          "solveIk",
+          [](SimpleIk& self, const std::vector<CartesianConfiguration>& goals,
+             const Eigen::VectorXd& q_start) -> std::optional<Eigen::VectorXd> {
+            Eigen::VectorXd solution;
+            if (!self.solveIk(goals, q_start, solution)) {
+              return std::nullopt;
+            }
+            return solution;
+          },
+          nanobind::call_guard<nanobind::gil_scoped_release>(), "goals"_a, "q_start"_a,
+          "Solves inverse kinematics (multiple goal) from a full configuration), "
+          "whose joints outside the group stay there.")
       .def("setRngSeed", &SimpleIk::setRngSeed,
            "Sets the seed for the solver's random number generator (RNG), used to draw restart "
            "configurations.",
