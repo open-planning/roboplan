@@ -149,14 +149,14 @@ class RRT:
     def setOptions(self, options: RRTOptions) -> None:
         """Sets or updates the options for the RRT planner."""
 
-    def plan(self, start: roboplan.core._core_ext.JointConfiguration, goal: roboplan.core._core_ext.JointConfiguration, constraints: Sequence[roboplan.core._core_ext.Constraint] = []) -> roboplan.core._core_ext.JointPath:
+    def plan(self, start: roboplan.core._core_ext.JointConfiguration, goal: roboplan.core._core_ext.JointConfiguration, constraints: Sequence[roboplan.core._core_ext.Constraint] = [], q_reference: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None = None) -> roboplan.core._core_ext.JointPath:
         """
-        Plan a path from start to goal, optionally subject to constraints that every configuration on the path must satisfy.
+        Plan a path from start to goal, optionally subject to constraints that every configuration on the path must satisfy. The joints outside the planning group stay at q_reference, or at the scene's current positions if it is None.
         """
 
-    def planToAny(self, start: roboplan.core._core_ext.JointConfiguration, goals: Sequence[roboplan.core._core_ext.JointConfiguration], constraints: Sequence[roboplan.core._core_ext.Constraint] = []) -> RRTPlan:
+    def planToAny(self, start: roboplan.core._core_ext.JointConfiguration, goals: Sequence[roboplan.core._core_ext.JointConfiguration], constraints: Sequence[roboplan.core._core_ext.Constraint] = [], q_reference: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None = None) -> RRTPlan:
         """
-        Plan a path from start to any one of a set of goals, optionally subject to constraints that every configuration on the path must satisfy. Returns the path along with the index of the goal it reached. If any goal can be reached by a direct connection, the closest such goal is returned immediately, regardless of fast_return.
+        Plan a path from start to any one of a set of goals, optionally subject to constraints that every configuration on the path must satisfy. Returns the path along with the index of the goal it reached. If any goal can be reached by a direct connection, the closest such goal is returned immediately, regardless of fast_return. The joints outside the planning group stay at q_reference, or at the scene's current positions if it is None.
         """
 
     def setRngSeed(self, seed: int) -> None:

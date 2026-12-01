@@ -104,10 +104,13 @@ public:
   /// @param constraints Constraints that every configuration on the path must satisfy via
   /// projection, which is the CBiRRT2 constrained extension (Berenson et al., 2009). The start and
   /// goal must already satisfy them. If empty (default), plans without constraints.
+  /// @param q_reference The full joint positions of the joints outside the planning
+  /// group. If nullopt, the current joint positions are used.
   /// @return A joint-space path, if planning succeeds, otherwise an error message.
   tl::expected<JointPath, std::string>
   plan(const JointConfiguration& start, const JointConfiguration& goal,
-       const std::vector<std::shared_ptr<Constraint>>& constraints = {});
+       const std::vector<std::shared_ptr<Constraint>>& constraints = {},
+       const std::optional<Eigen::VectorXd>& q_reference = std::nullopt);
 
   /// @brief Plan a path from start to one of a set of valid goal configurations.
   /// @param start The starting joint configuration.
@@ -115,6 +118,8 @@ public:
   /// @param constraints Constraints that every configuration on the path must satisfy via
   /// projection, which is the CBiRRT2 constrained extension (Berenson et al., 2009). The start and
   /// all goals must already satisfy them. If empty (default), plans without constraints.
+  /// @param q_reference The full joint positions of the joints outside the planning
+  /// group. If nullopt, the current joint positions are used.
   /// @details The path ends at whichever goal is reached first, or the cheapest one found if
   /// fast_return is false. If any goal can be reached by a direct connection, the
   /// closest such goal is returned immediately, regardless of fast_return.
@@ -122,7 +127,8 @@ public:
   /// index of that goal, if planning succeeds, otherwise an error message.
   tl::expected<RRTPlan, std::string>
   planToAny(const JointConfiguration& start, std::span<const JointConfiguration> goals,
-            const std::vector<std::shared_ptr<Constraint>>& constraints = {});
+            const std::vector<std::shared_ptr<Constraint>>& constraints = {},
+            const std::optional<Eigen::VectorXd>& q_reference = std::nullopt);
 
   /// @brief Sets the seed for the random number generator (RNG).
   /// @details Each plan derives its sampling seed from this generator, so a fixed seed makes
