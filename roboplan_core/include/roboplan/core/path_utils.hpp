@@ -161,27 +161,42 @@ public:
   ///   et al., 2009), and kept only if it is shorter than the section of path it replaces.
   /// @param path The JointPath to try to shorten. With constraints, it must already satisfy them.
   /// @param constraints Constraints that every configuration on the shortened path must satisfy.
-  /// @return The shortcutted JointPath, or a copy of `path` if no shortcut applies.
-  JointPath shortcut(const JointPath& path,
-                     const std::vector<std::shared_ptr<Constraint>>& constraints = {});
+  /// @param q_reference The full joint positions of the joints outside the group. If nullopt,
+  /// the current joint positions are used.
+  /// @return The shortcutted JointPath, or a copy of `path` if no shortcut applies, or an error
+  /// if `q_reference` is not sized to the model's nq or violates joint limits.
+  tl::expected<JointPath, std::string>
+  shortcut(const JointPath& path, const std::vector<std::shared_ptr<Constraint>>& constraints = {},
+           const std::optional<Eigen::VectorXd>& q_reference = std::nullopt) const;
 
   /// @brief Computes configuration distances from the start to each pose in a path.
   /// @param path The JointPath to evaluate.
   /// @return The cumulative distance at each waypoint (the first is 0), or an error if the path
   /// has fewer than two points.
-  tl::expected<Eigen::VectorXd, std::string> getPathLengths(const JointPath& path);
+  tl::expected<Eigen::VectorXd, std::string> getPathLengths(const JointPath& path) const;
 
   /// @brief Gets the joint configuration at a given length along a path.
   /// @param path A JointPath of joint poses.
   /// @param path_lengths The cumulative lengths of the path, from `getPathLengths`.
   /// @param length The length along the path at which to get the configuration.
   /// @return A pair containing the full-model joint configuration at that length along the
-  ///         path, as well as the index corresponding to the next point along the path.
+  ///         path, with the joints outside the group at the scene's current positions, as well
+  ///         as the index corresponding to the next point along the path.
   std::pair<Eigen::VectorXd, size_t>
   getConfigurationAtPathLength(const JointPath& path, const Eigen::VectorXd& path_lengths,
-                               double length);
+                               double length) const;
 
 private:
+  /// @brief getPathLengths() with the non-group joints taken from `q_base`.
+  tl::expected<Eigen::VectorXd, std::string> pathLengths(const JointPath& path,
+                                                         const Eigen::VectorXd& q_base) const;
+
+  /// @brief getConfigurationAtPathLength() with the non-group joints taken from `q_base`.
+  std::pair<Eigen::VectorXd, size_t> configurationAtPathLength(const JointPath& path,
+                                                               const Eigen::VectorXd& path_lengths,
+                                                               double length,
+                                                               const Eigen::VectorXd& q_base) const;
+
   /// @brief Removes interior vertices whose neighbors are directly connectable.
   /// @details Sweeps the path and deletes any interior vertex whose preceding and following
   ///   vertices can be connected by a collision-free straight segment, repeating until a full
@@ -189,12 +204,13 @@ private:
   ///   nearly-collinear vertices left behind by corner-cutting shortcuts. Endpoint collision
   ///   checks are skipped because every vertex is already an existing (collision-free) path node.
   /// @param path_configs The path configurations to prune in place.
+  /// @param q_base The full joint positions supplying the joints outside the group.
   /// @param scene_context The collision context whose scratch backs the connection checks.
   /// @param projector If set, connections must also satisfy its constraints.
   /// @return The number of vertices removed.
   size_t removeRedundantVertices(std::vector<Eigen::VectorXd>& path_configs,
-                                 const SceneContext& scene_context,
-                                 std::optional<ConstraintProjector>& projector);
+                                 const Eigen::VectorXd& q_base, const SceneContext& scene_context,
+                                 std::optional<ConstraintProjector>& projector) const;
 
   /// @brief Connects two configurations along the constraints with the CBiRRT extension.
   /// @details Steps from `q_start` toward `q_end`, projecting each step onto the constraints, and
@@ -206,11 +222,10 @@ private:
   /// @param scene_context The collision context whose scratch backs the connection checks.
   /// @param projector The projector for the constraints.
   /// @return The group joint positions after `q_start`, ending at `q_end`, or nullopt on failure.
-  std::optional<std::vector<Eigen::VectorXd>> constrainedConnect(const Eigen::VectorXd& q_start,
-                                                                 const Eigen::VectorXd& q_end,
-                                                                 double max_length,
-                                                                 const SceneContext& scene_context,
-                                                                 ConstraintProjector& projector);
+  std::optional<std::vector<Eigen::VectorXd>>
+  constrainedConnect(const Eigen::VectorXd& q_start, const Eigen::VectorXd& q_end,
+                     double max_length, const SceneContext& scene_context,
+                     ConstraintProjector& projector) const;
 
   /// @brief A pointer to the scene.
   std::shared_ptr<Scene> scene_;
@@ -220,9 +235,6 @@ private:
 
   /// @brief The joint group info for the path shortcutter.
   JointGroupInfo joint_group_info_;
-
-  /// @brief The full joint position vector for the scene (to prevent multiple allocations).
-  Eigen::VectorXd q_full_;
 };
 
 }  // namespace roboplan

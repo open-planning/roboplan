@@ -76,23 +76,29 @@ void initRrt(nanobind::module_& m) {
       .def("plan", unwrap_expected(&RRT::plan),
            nanobind::call_guard<nanobind::gil_scoped_release>(),
            "Plan a path from start to goal, optionally subject to constraints that every "
-           "configuration on the path must satisfy.",
-           "start"_a, "goal"_a, "constraints"_a = std::vector<std::shared_ptr<Constraint>>{})
+           "configuration on the path must satisfy. The joints outside the planning group stay at "
+           "q_reference, or at the scene's current positions if it is None.",
+           "start"_a, "goal"_a, "constraints"_a = std::vector<std::shared_ptr<Constraint>>{},
+           "q_reference"_a = nanobind::none())
       // nanobind doesn't (currently) support std::span, so instead accept a list and have it
       // be converted to a std::span implicitly.
       .def(
           "planToAny",
           [](RRT& self, const JointConfiguration& start,
              const std::vector<JointConfiguration>& goals,
-             const std::vector<std::shared_ptr<Constraint>>& constraints) {
-            return handle_expected(self.planToAny(start, goals, constraints));
+             const std::vector<std::shared_ptr<Constraint>>& constraints,
+             const std::optional<Eigen::VectorXd>& q_reference) {
+            return handle_expected(self.planToAny(start, goals, constraints, q_reference));
           },
           nanobind::call_guard<nanobind::gil_scoped_release>(),
           "Plan a path from start to any one of a set of goals, optionally subject to "
           "constraints that every configuration on the path must satisfy. Returns the path along "
           "with the index of the goal it reached. If any goal can be reached by a direct "
-          "connection, the closest such goal is returned immediately, regardless of fast_return.",
-          "start"_a, "goals"_a, "constraints"_a = std::vector<std::shared_ptr<Constraint>>{})
+          "connection, the closest such goal is returned immediately, regardless of fast_return. "
+          "The joints outside the planning group stay at q_reference, or at the scene's current "
+          "positions if it is None.",
+          "start"_a, "goals"_a, "constraints"_a = std::vector<std::shared_ptr<Constraint>>{},
+          "q_reference"_a = nanobind::none())
       .def("setRngSeed", &RRT::setRngSeed, "Sets the seed for the random number generator (RNG).",
            "seed"_a)
       .def("getNodes", &RRT::getNodes,

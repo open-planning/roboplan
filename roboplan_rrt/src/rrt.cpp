@@ -76,14 +76,16 @@ void RRT::initializeStateSpace() {
 
 tl::expected<JointPath, std::string>
 RRT::plan(const JointConfiguration& start, const JointConfiguration& goal,
-          const std::vector<std::shared_ptr<Constraint>>& constraints) {
-  return planToAny(start, std::span<const JointConfiguration>(&goal, 1), constraints)
+          const std::vector<std::shared_ptr<Constraint>>& constraints,
+          const std::optional<Eigen::VectorXd>& q_reference) {
+  return planToAny(start, std::span<const JointConfiguration>(&goal, 1), constraints, q_reference)
       .map([](RRTPlan&& result) { return std::move(result.path); });
 }
 
 tl::expected<RRTPlan, std::string>
 RRT::planToAny(const JointConfiguration& start, std::span<const JointConfiguration> goals,
-               const std::vector<std::shared_ptr<Constraint>>& constraints) {
+               const std::vector<std::shared_ptr<Constraint>>& constraints,
+               const std::optional<Eigen::VectorXd>& q_reference) {
   const auto start_time = std::chrono::steady_clock::now();
 
   // Snapshot the scene into this plan's private context. Collision checks and configuration
@@ -93,6 +95,13 @@ RRT::planToAny(const JointConfiguration& start, std::span<const JointConfigurati
   // Derive the context's sampling seed from this planner's own generator, so setRngSeed() alone
   // makes a plan reproducible without reaching into the shared Scene.
   context.setRngSeed(static_cast<unsigned int>(rng_gen_()));
+
+  if (q_reference) {
+    if (const auto valid = scene_->validateReferencePositions(*q_reference); !valid) {
+      return tl::make_unexpected("Bad reference configuration: " + valid.error());
+    }
+    context.setJointPositions(*q_reference);
+  }
 
   const auto& q_indices = joint_group_info_.q_indices;
   auto q_start = context.toFullJointPositions(options_.group_name, start.positions);
