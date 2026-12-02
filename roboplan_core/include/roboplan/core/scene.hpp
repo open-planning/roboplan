@@ -243,7 +243,8 @@ public:
 
   /// @brief Checks that a full configuration can supply the joints outside a planning group.
   /// @param q_reference The full joint positions.
-  /// @return An error if `q_reference` doesn't have the correct size or is outside the joint limits.
+  /// @return An error if `q_reference` doesn't have the correct size or is outside the joint
+  /// limits.
   tl::expected<void, std::string>
   validateReferencePositions(const Eigen::VectorXd& q_reference) const;
 

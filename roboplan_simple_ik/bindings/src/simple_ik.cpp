@@ -1,5 +1,3 @@
-#include <optional>
-
 #include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -47,41 +45,20 @@ void init_simple_ik(nanobind::module_& m) {
            "options"_a)
       .def("solveIk",
            nanobind::overload_cast<const CartesianConfiguration&, const JointConfiguration&,
-                                   JointConfiguration&>(&SimpleIk::solveIk),
-           nanobind::call_guard<nanobind::gil_scoped_release>(),
-           "Solves inverse kinematics (single goal).", "goal"_a, "start"_a, "solution"_a)
-      .def("solveIk",
-           nanobind::overload_cast<const std::vector<CartesianConfiguration>&,
-                                   const JointConfiguration&, JointConfiguration&>(
+                                   JointConfiguration&, const std::optional<Eigen::VectorXd>&>(
                &SimpleIk::solveIk),
            nanobind::call_guard<nanobind::gil_scoped_release>(),
-           "Solves inverse kinematics (multiple goal).", "goals"_a, "start"_a, "solution"_a)
-      .def(
-          "solveIk",
-          [](SimpleIk& self, const CartesianConfiguration& goal,
-             const Eigen::VectorXd& q_start) -> std::optional<Eigen::VectorXd> {
-            Eigen::VectorXd solution;
-            if (!self.solveIk(goal, q_start, solution)) {
-              return std::nullopt;
-            }
-            return solution;
-          },
-          nanobind::call_guard<nanobind::gil_scoped_release>(), "goal"_a, "q_start"_a,
-          "Solves inverse kinematics (single goal) from a full configuration, "
-          "whose joints outside the group stay there.")
-      .def(
-          "solveIk",
-          [](SimpleIk& self, const std::vector<CartesianConfiguration>& goals,
-             const Eigen::VectorXd& q_start) -> std::optional<Eigen::VectorXd> {
-            Eigen::VectorXd solution;
-            if (!self.solveIk(goals, q_start, solution)) {
-              return std::nullopt;
-            }
-            return solution;
-          },
-          nanobind::call_guard<nanobind::gil_scoped_release>(), "goals"_a, "q_start"_a,
-          "Solves inverse kinematics (multiple goal) from a full configuration, "
-          "whose joints outside the group stay there.")
+           "Solves inverse kinematics (single goal). The joints outside the group stay at "
+           "q_reference, or at the scene's current positions if it is None.",
+           "goal"_a, "start"_a, "solution"_a, "q_reference"_a = nanobind::none())
+      .def("solveIk",
+           nanobind::overload_cast<const std::vector<CartesianConfiguration>&,
+                                   const JointConfiguration&, JointConfiguration&,
+                                   const std::optional<Eigen::VectorXd>&>(&SimpleIk::solveIk),
+           nanobind::call_guard<nanobind::gil_scoped_release>(),
+           "Solves inverse kinematics (multiple goal). The joints outside the group stay at "
+           "q_reference, or at the scene's current positions if it is None.",
+           "goals"_a, "start"_a, "solution"_a, "q_reference"_a = nanobind::none())
       .def("setRngSeed", &SimpleIk::setRngSeed,
            "Sets the seed for the solver's random number generator (RNG), used to draw restart "
            "configurations.",

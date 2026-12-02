@@ -512,7 +512,7 @@ bool Scene::isValidConfiguration(const Eigen::VectorXd& q) const {
         }
       }
 
-      // Ceck that the quaternion is normalized, though.
+      // Check that the quaternion is normalized, though.
       if (std::abs(q.segment<4>(q_idx + 3).squaredNorm() - 1.0) > kUnitCircleTol) {
         return false;
       }
