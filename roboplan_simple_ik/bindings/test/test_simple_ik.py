@@ -66,31 +66,31 @@ def test_solve_ik(test_scene: Scene) -> None:
     assert np.allclose(achieved, goal.tform, atol=1e-2)
 
 
-def test_solve_ik_from_full_configuration(test_scene: Scene) -> None:
-    # The full configuration overloads return the full configuration, or None on failure.
+def test_solve_ik_with_reference_configuration(test_scene: Scene) -> None:
     options = SimpleIkOptions(group_name=GROUP_NAME, max_time=MAX_SOLVE_TIME)
     ik = SimpleIk(test_scene, options)
     ik.setRngSeed(286)
 
     goal = reachable_goal(test_scene)
-    q_start = test_scene.getCurrentJointPositions()
+    start = JointConfiguration()
+    start.positions = np.zeros(6)
+    q_reference = test_scene.getCurrentJointPositions()
+
+    # Single and multiple goals both accept a reference configuration.
     for goals in (goal, [goal]):
-        q_solution = ik.solveIk(goals, q_start)
-        assert q_solution is not None
-        assert q_solution.shape == q_start.shape
+        solution = JointConfiguration()
+        assert ik.solveIk(goals, start, solution, q_reference)
+        q_solution = test_scene.toFullJointPositions(GROUP_NAME, solution.positions)
         achieved = test_scene.forwardKinematics(q_solution, TIP_FRAME, BASE_FRAME)
         assert np.allclose(achieved, goal.tform, atol=1e-2)
 
-    # An unreachable goal: no solution.
-    far_tform = np.array(goal.tform)
-    far_tform[0, 3] += 10.0
-    far = CartesianConfiguration(BASE_FRAME, TIP_FRAME, far_tform)
-    ik = SimpleIk(test_scene, SimpleIkOptions(group_name=GROUP_NAME, max_time=0.05))
-    assert ik.solveIk(far, q_start) is None
-
-    # A configuration of the wrong size raises, like an unknown tip frame.
+    # A reference of the wrong size, or outside the joint limits, is rejected.
     with pytest.raises(RuntimeError):
-        ik.solveIk(goal, np.zeros(1))
+        ik.solveIk(goal, start, JointConfiguration(), np.zeros(1))
+    q_out_of_limits = np.array(q_reference)
+    q_out_of_limits[1] = 100.0
+    with pytest.raises(RuntimeError):
+        ik.solveIk(goal, start, JointConfiguration(), q_out_of_limits)
 
 
 def test_invalid_group_name(test_scene: Scene) -> None:

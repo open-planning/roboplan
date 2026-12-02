@@ -89,23 +89,15 @@ class SimpleIk:
     def __init__(self, scene: roboplan.core._core_ext.Scene, options: SimpleIkOptions) -> None: ...
 
     @overload
-    def solveIk(self, goal: roboplan.core._core_ext.CartesianConfiguration, start: roboplan.core._core_ext.JointConfiguration, solution: roboplan.core._core_ext.JointConfiguration) -> bool:
-        """Solves inverse kinematics (single goal)."""
-
-    @overload
-    def solveIk(self, goals: Sequence[roboplan.core._core_ext.CartesianConfiguration], start: roboplan.core._core_ext.JointConfiguration, solution: roboplan.core._core_ext.JointConfiguration) -> bool:
-        """Solves inverse kinematics (multiple goal)."""
-
-    @overload
-    def solveIk(self, goal: roboplan.core._core_ext.CartesianConfiguration, q_start: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None:
+    def solveIk(self, goal: roboplan.core._core_ext.CartesianConfiguration, start: roboplan.core._core_ext.JointConfiguration, solution: roboplan.core._core_ext.JointConfiguration, q_reference: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None = None) -> bool:
         """
-        Solves inverse kinematics (single goal) from a full configuration, whose joints outside the group stay there.
+        Solves inverse kinematics (single goal). The joints outside the group stay at q_reference, or at the scene's current positions if it is None.
         """
 
     @overload
-    def solveIk(self, goals: Sequence[roboplan.core._core_ext.CartesianConfiguration], q_start: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None:
+    def solveIk(self, goals: Sequence[roboplan.core._core_ext.CartesianConfiguration], start: roboplan.core._core_ext.JointConfiguration, solution: roboplan.core._core_ext.JointConfiguration, q_reference: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None = None) -> bool:
         """
-        Solves inverse kinematics (multiple goal) from a full configuration, whose joints outside the group stay there.
+        Solves inverse kinematics (multiple goal). The joints outside the group stay at q_reference, or at the scene's current positions if it is None.
         """
 
     def setRngSeed(self, seed: int) -> None:
