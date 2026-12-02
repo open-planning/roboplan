@@ -1,9 +1,13 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include <roboplan/core/scene.hpp>
+#include <roboplan/core/scene_context.hpp>
 #include <roboplan/core/types.hpp>
 
 namespace roboplan {
@@ -70,11 +74,43 @@ public:
   bool solveIk(const std::vector<CartesianConfiguration>& goals, const JointConfiguration& start,
                JointConfiguration& solution);
 
+  /// @brief Solves inverse kinematics (single goal) from a full configuration.
+  /// @param goal The goal Cartesian configuration.
+  /// @param q_start The configuration to start from (size model.nq): the group's joints are the
+  ///        seed, and the joints outside the group stay there.
+  /// @param solution The IK solution, as a full configuration (size model.nq).
+  /// @return Whether the IK solve succeeded.
+  bool solveIk(const CartesianConfiguration& goal, const Eigen::VectorXd& q_start,
+               Eigen::VectorXd& solution) {
+    return solveIk(std::vector<CartesianConfiguration>{goal}, q_start, solution);
+  }
+
+  /// @brief Solves inverse kinematics (multiple goal) from a full configuration.
+  /// @param goals The goal Cartesian configurations.
+  /// @param q_start The configuration to start from (size model.nq): the group's joints are the
+  ///        seed, and the joints outside the group stay there.
+  /// @param solution The IK solution, as a full configuration (size model.nq).
+  /// @return Whether the IK solve succeeded.
+  bool solveIk(const std::vector<CartesianConfiguration>& goals, const Eigen::VectorXd& q_start,
+               Eigen::VectorXd& solution);
+
   /// @brief Sets the seed used to draw restart configurations.
   /// @param seed The seed to set.
   void setRngSeed(unsigned int seed);
 
 private:
+  /// @brief The solve shared by the solveIk() overloads.
+  /// @param goals The goal Cartesian configurations.
+  /// @param context The solve's own snapshot of the scene, whose positions supply the joints
+  ///        outside the group.
+  /// @param q_start The full configuration to start from.
+  /// @param start_time When the solve started, for the time budget.
+  /// @return The full configuration reaching the goals, or nullopt if there is none.
+  /// @throws std::runtime_error if a goal frame is unknown, or no restart configuration is found.
+  std::optional<Eigen::VectorXd> solve(const std::vector<CartesianConfiguration>& goals,
+                                       SceneContext& context, const Eigen::VectorXd& q_start,
+                                       std::chrono::steady_clock::time_point start_time);
+
   /// @brief Re-solves the current step so joints that would cross their position limits land
   /// exactly on their bound while the remaining joints take up the task.
   /// @param q The current full configuration.
