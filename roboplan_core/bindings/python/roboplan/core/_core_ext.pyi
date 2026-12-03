@@ -978,9 +978,9 @@ class PathShortcutter:
 
     def __init__(self, scene: Scene, options: PathShortcuttingOptions) -> None: ...
 
-    def shortcut(self, path: JointPath, constraints: Sequence[Constraint] = []) -> JointPath:
+    def shortcut(self, path: JointPath, constraints: Sequence[Constraint] = [], q_reference: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None = None) -> JointPath:
         """
-        Attempts to shortcut a specified path, optionally keeping it on a set of constraints.
+        Attempts to shortcut a specified path, optionally keeping it on a set of constraints. The joints outside the group stay at q_reference, or at the scene's current positions if it is None.
         """
 
     def getPathLengths(self, path: JointPath) -> Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]:
@@ -989,7 +989,9 @@ class PathShortcutter:
         """
 
     def getConfigurationAtPathLength(self, path: JointPath, path_lengths: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], length: float) -> tuple[Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], int]:
-        """Gets the joint configuration at a given length along a path."""
+        """
+        Gets the full joint configuration at a given length along a path. The joints outside the group are at the scene's current positions.
+        """
 
 def poseError(a: Annotated[NDArray[numpy.float64], dict(shape=(4, 4), order='F')], b: Annotated[NDArray[numpy.float64], dict(shape=(4, 4), order='F')]) -> tuple[float, float]:
     """

@@ -657,15 +657,19 @@ void init_core_path_utils(nanobind::module_& m) {
       m, "PathShortcutter", "Shortcuts joint paths with random sampling and checking connections.")
       .def(nanobind::init<const std::shared_ptr<Scene>, const PathShortcuttingOptions&>(),
            "scene"_a, "options"_a)
-      .def("shortcut", &PathShortcutter::shortcut,
+      .def("shortcut", unwrap_expected(&PathShortcutter::shortcut),
            nanobind::call_guard<nanobind::gil_scoped_release>(),
-           "Attempts to shortcut a specified path, optionally keeping it on a set of constraints.",
-           "path"_a, "constraints"_a = std::vector<std::shared_ptr<Constraint>>{})
+           "Attempts to shortcut a specified path, optionally keeping it on a set of constraints. "
+           "The joints outside the group stay at q_reference, or at the scene's current positions "
+           "if it is None.",
+           "path"_a, "constraints"_a = std::vector<std::shared_ptr<Constraint>>{},
+           "q_reference"_a = nanobind::none())
       .def("getPathLengths", unwrap_expected(&PathShortcutter::getPathLengths),
            "Computes configuration distances from the start to each pose in a path.", "path"_a)
       .def("getConfigurationAtPathLength", &PathShortcutter::getConfigurationAtPathLength,
-           "Gets the joint configuration at a given length along a path.", "path"_a,
-           "path_lengths"_a, "length"_a);
+           "Gets the full joint configuration at a given length along a path. The joints outside "
+           "the group are at the scene's current positions.",
+           "path"_a, "path_lengths"_a, "length"_a);
 }
 
 void init_core_pose_utils(nanobind::module_& m) {

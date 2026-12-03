@@ -380,6 +380,68 @@ TEST_F(RoboPlanRRTTest, PlanMultipleGoalsRejectsBadGoals) {
       << invalid_result.error();
 }
 
+TEST_F(RoboPlanRRTTest, PlanWithReferenceConfiguration) {
+  // Plan for the wrist only; the rest of the arm comes from the reference configuration.
+  ASSERT_TRUE(scene->addGroup("wrist", {"wrist_1_joint", "wrist_2_joint", "wrist_3_joint"}));
+
+  // Place an obstacle on the forearm at q_blocked. Turning the shoulder half a turn clears it.
+  const Eigen::VectorXd q_blocked{{1.5, -1.2, 1.5, -1.9, -1.57, 0.0}};
+  Eigen::VectorXd q_clear = q_blocked;
+  q_clear[0] -= std::numbers::pi;
+  Eigen::Matrix4d obstacle_tform = Eigen::Matrix4d::Identity();
+  obstacle_tform.topRightCorner<3, 1>() =
+      scene->forwardKinematics(q_blocked, "forearm_link").topRightCorner<3, 1>();
+  ASSERT_TRUE(scene->addBoxGeometry("obstacle", "universe", Box(0.15, 0.15, 0.15), obstacle_tform,
+                                    Eigen::Vector4d(1.0, 0.0, 0.0, 1.0)));
+  ASSERT_TRUE(scene->hasCollisions(q_blocked));
+  ASSERT_FALSE(scene->hasCollisions(q_clear));
+
+  JointConfiguration start, goal;
+  start.positions = q_clear.tail<3>();
+  goal.positions = Eigen::Vector3d(-1.0, -0.5, 1.0);
+
+  RRTOptions options;
+  options.group_name = "wrist";
+  auto rrt = std::make_unique<RRT>(scene, options);
+  rrt->setRngSeed(1234);
+
+  // Without a reference, the scene's current positions put the forearm in the obstacle.
+  scene->setJointPositions(q_blocked);
+  const auto blocked = rrt->plan(start, goal);
+  ASSERT_FALSE(blocked.has_value());
+  EXPECT_NE(blocked.error().find("Start configuration is in collision"), std::string::npos);
+
+  // With a clear reference, planning succeeds and the scene's positions are left untouched.
+  const auto planned = rrt->plan(start, goal, {}, q_clear);
+  ASSERT_TRUE(planned.has_value()) << planned.error();
+  ASSERT_EQ(planned->positions.front(), start.positions);
+  ASSERT_EQ(planned->positions.back(), goal.positions);
+  EXPECT_EQ(scene->getCurrentJointPositions(), q_blocked);
+
+  // A reference of the wrong size, or outside the joint limits, is rejected.
+  EXPECT_FALSE(rrt->plan(start, goal, {}, Eigen::VectorXd::Zero(3)).has_value());
+  Eigen::VectorXd q_out_of_limits = q_clear;
+  q_out_of_limits[1] = 100.0;
+  EXPECT_FALSE(rrt->plan(start, goal, {}, q_out_of_limits).has_value());
+
+  // Shortcutting also uses the reference: a detour is only cut when checked against q_clear.
+  JointPath detour_path;
+  detour_path.joint_names = {"wrist_1_joint", "wrist_2_joint", "wrist_3_joint"};
+  detour_path.positions = {start.positions, 0.5 * (start.positions + goal.positions),
+                           goal.positions};
+  detour_path.positions[1][0] += 1.0;
+
+  PathShortcuttingOptions shortcut_options;
+  shortcut_options.group_name = "wrist";
+  shortcut_options.seed = 1234;
+  PathShortcutter shortcutter(scene, shortcut_options);
+
+  EXPECT_EQ(shortcutter.shortcut(detour_path).value().positions.size(), 3u);
+  EXPECT_EQ(shortcutter.shortcut(detour_path, {}, q_clear).value().positions.size(), 2u);
+  EXPECT_FALSE(shortcutter.shortcut(detour_path, {}, Eigen::VectorXd::Zero(3)).has_value());
+  EXPECT_FALSE(shortcutter.shortcut(detour_path, {}, q_out_of_limits).has_value());
+}
+
 TEST_F(RoboPlanRRTTest, PlanningTimeout) {
   // Set planning timeout to be impossibly short.
   RRTOptions options;
@@ -769,7 +831,9 @@ TEST_F(RoboPlanConstrainedRRTTest, ShortcuttingKeepsPathOnTheConstraint) {
   PathShortcuttingOptions shortcut_options;
   shortcut_options.group_name = "arm";
   PathShortcutter shortcutter(scene, shortcut_options);
-  const auto path = shortcutter.shortcut(maybe_path.value(), constraints);
+  const auto maybe_shortened = shortcutter.shortcut(maybe_path.value(), constraints);
+  ASSERT_TRUE(maybe_shortened.has_value()) << maybe_shortened.error();
+  const auto& path = *maybe_shortened;
 
   EXPECT_LT(computePathLength(*scene, "arm", path).value(),
             computePathLength(*scene, "arm", maybe_path.value()).value());

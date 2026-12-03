@@ -71,8 +71,9 @@ std::string collidingPairToString(const std::pair<std::string, std::string>& pai
 /// 1. The robot kinematics and geometry (`getModel()`, the collision geometry, the frame / joint
 ///    lookups) is immutable once the constructor returns. Every query that reads only these --
 ///    `configurationDistance`, `interpolate`, `integrate`, `difference`, `isValidConfiguration`,
-///    `clampToValidConfiguration`, `toFullJointPositions` (with `q_reference`), `getFrameId`,
-///    `getJointInfo`, and the limit getters -- is safe to call concurrently on one Scene.
+///    `clampToValidConfiguration`, `validateReferencePositions`, `toFullJointPositions` (with
+///    `q_reference`), `getFrameId`, `getJointInfo`, and the limit getters -- is safe to call
+///    concurrently on one Scene.
 ///
 /// 2. Per-query scratch (`model_data_`, `collision_model_data_`, `broadphase_manager_`). The
 ///    methods that write it are marked `const` for convenience, but they are *not* safe to call
@@ -239,6 +240,13 @@ public:
   /// @param q The joint positions.
   /// @return A new vector of joint positions that respects joint limits.
   Eigen::VectorXd clampToValidConfiguration(const Eigen::VectorXd& q) const;
+
+  /// @brief Checks that a full configuration can supply the joints outside a planning group.
+  /// @param q_reference The full joint positions.
+  /// @return An error if `q_reference` doesn't have the correct size or is outside the joint
+  /// limits.
+  tl::expected<void, std::string>
+  validateReferencePositions(const Eigen::VectorXd& q_reference) const;
 
   /// @brief Converts partial joint positions to full joint positions.
   /// @details The joints outside `group_name` are filled from the scene's current state; use the

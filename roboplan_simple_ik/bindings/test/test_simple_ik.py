@@ -66,6 +66,33 @@ def test_solve_ik(test_scene: Scene) -> None:
     assert np.allclose(achieved, goal.tform, atol=1e-2)
 
 
+def test_solve_ik_with_reference_configuration(test_scene: Scene) -> None:
+    options = SimpleIkOptions(group_name=GROUP_NAME, max_time=MAX_SOLVE_TIME)
+    ik = SimpleIk(test_scene, options)
+    ik.setRngSeed(286)
+
+    goal = reachable_goal(test_scene)
+    start = JointConfiguration()
+    start.positions = np.zeros(6)
+    q_reference = test_scene.getCurrentJointPositions()
+
+    # Single and multiple goals both accept a reference configuration.
+    for goals in (goal, [goal]):
+        solution = JointConfiguration()
+        assert ik.solveIk(goals, start, solution, q_reference)
+        q_solution = test_scene.toFullJointPositions(GROUP_NAME, solution.positions)
+        achieved = test_scene.forwardKinematics(q_solution, TIP_FRAME, BASE_FRAME)
+        assert np.allclose(achieved, goal.tform, atol=1e-2)
+
+    # A reference of the wrong size, or outside the joint limits, is rejected.
+    with pytest.raises(RuntimeError):
+        ik.solveIk(goal, start, JointConfiguration(), np.zeros(1))
+    q_out_of_limits = np.array(q_reference)
+    q_out_of_limits[1] = 100.0
+    with pytest.raises(RuntimeError):
+        ik.solveIk(goal, start, JointConfiguration(), q_out_of_limits)
+
+
 def test_invalid_group_name(test_scene: Scene) -> None:
     # An unknown joint group must fail to even construct the solver.
     options = SimpleIkOptions(group_name="not_a_group")

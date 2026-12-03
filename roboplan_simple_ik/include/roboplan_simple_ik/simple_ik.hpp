@@ -1,7 +1,9 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include <roboplan/core/scene.hpp>
 #include <roboplan/core/types.hpp>
@@ -56,19 +58,29 @@ public:
   /// @param goal The goal Cartesian configuration.
   /// @param start The starting joint configuration. (should be optional)
   /// @param solution The IK solution, as a joint configuration.
+  /// @param q_reference The full joint positions of the joints outside the group. If nullopt,
+  /// the current joint positions are used.
   /// @return Whether the IK solve succeeded.
+  /// @throws std::runtime_error if `q_reference` is not sized to the model's nq or violates joint
+  /// limits.
   bool solveIk(const CartesianConfiguration& goal, const JointConfiguration& start,
-               JointConfiguration& solution) {
-    return solveIk(std::vector<CartesianConfiguration>{goal}, start, solution);
+               JointConfiguration& solution,
+               const std::optional<Eigen::VectorXd>& q_reference = std::nullopt) {
+    return solveIk(std::vector<CartesianConfiguration>{goal}, start, solution, q_reference);
   }
 
   /// @brief Solves inverse kinematics (multiple goal).
   /// @param goals The goal Cartesian configurations.
   /// @param start The starting joint configuration. (should be optional)
   /// @param solution The IK solution, as a joint configuration.
+  /// @param q_reference The full joint positions of the joints outside the group. If nullopt,
+  /// the current joint positions are used.
   /// @return Whether the IK solve succeeded.
+  /// @throws std::runtime_error if `q_reference` is not sized to the model's nq or violates joint
+  /// limits.
   bool solveIk(const std::vector<CartesianConfiguration>& goals, const JointConfiguration& start,
-               JointConfiguration& solution);
+               JointConfiguration& solution,
+               const std::optional<Eigen::VectorXd>& q_reference = std::nullopt);
 
   /// @brief Sets the seed used to draw restart configurations.
   /// @param seed The seed to set.

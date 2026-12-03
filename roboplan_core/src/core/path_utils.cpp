@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <queue>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 #include <roboplan/core/path_utils.hpp>
@@ -200,12 +202,17 @@ PathShortcutter::PathShortcutter(const std::shared_ptr<Scene> scene,
                              maybe_joint_group_info.error());
   }
   joint_group_info_ = maybe_joint_group_info.value();
-
-  q_full_ = scene_->getCurrentJointPositions();
 }
 
-JointPath PathShortcutter::shortcut(const JointPath& path,
-                                    const std::vector<std::shared_ptr<Constraint>>& constraints) {
+tl::expected<JointPath, std::string>
+PathShortcutter::shortcut(const JointPath& path,
+                          const std::vector<std::shared_ptr<Constraint>>& constraints,
+                          const std::optional<Eigen::VectorXd>& q_reference) const {
+  if (q_reference) {
+    if (const auto valid = scene_->validateReferencePositions(*q_reference); !valid) {
+      return tl::make_unexpected("PathShortcutter::shortcut: " + valid.error());
+    }
+  }
 
   const double max_step_size = options_.max_step_size;
   const unsigned int max_convergence_iters = options_.max_convergence_iters;
@@ -222,16 +229,20 @@ JointPath PathShortcutter::shortcut(const JointPath& path,
 
   // Snapshot the scene into a private context for this shortcutting pass, so all connection checks
   // below use their own scratch instead of the Scene's shared collision data.
-  const SceneContext scene_context(*scene_);
+  SceneContext scene_context(*scene_);
+  if (q_reference) {
+    scene_context.setJointPositions(*q_reference);
+  }
+  // The full joint positions supplying the joints outside the group.
+  const Eigen::VectorXd& q_base = scene_context.getJointPositions();
 
   std::optional<ConstraintProjector> projector;
   if (!constraints.empty()) {
     projector.emplace(scene_, options_.group_name, constraints, options_.constraint_projection);
   }
 
-  q_full_ = scene_context.getJointPositions();
-  auto q_start = q_full_;
-  auto q_end = q_full_;
+  auto q_start = q_base;
+  auto q_end = q_base;
 
   // Count of consecutive iterations that failed to apply a shortcut. Once this reaches
   // `max_convergence_iters` the path is considered converged and we stop early.
@@ -247,7 +258,7 @@ JointPath PathShortcutter::shortcut(const JointPath& path,
     // Periodically collapse redundant vertices left behind by corner-cutting shortcuts, so the
     // working path stays compact rather than accumulating unhelpful micro-segments.
     if (i > 0 && i % options_.redundant_removal_iters == 0) {
-      removeRedundantVertices(path_configs, scene_context, projector);
+      removeRedundantVertices(path_configs, q_base, scene_context, projector);
       if (path_configs.size() < 3) {
         break;
       }
@@ -255,7 +266,7 @@ JointPath PathShortcutter::shortcut(const JointPath& path,
 
     // Recompute the path lengths every iteration. If we can't compute these we can
     // assume we are done (the path is at maximum shortness).
-    const auto path_lengths_maybe = getPathLengths(shortened_path);
+    const auto path_lengths_maybe = pathLengths(shortened_path, q_base);
     if (!path_lengths_maybe.has_value()) {
       break;
     }
@@ -268,8 +279,8 @@ JointPath PathShortcutter::shortcut(const JointPath& path,
     if (low > high) {
       std::swap(low, high);
     }
-    auto [q_low, idx_low] = getConfigurationAtPathLength(shortened_path, path_lengths, low);
-    auto [q_high, idx_high] = getConfigurationAtPathLength(shortened_path, path_lengths, high);
+    auto [q_low, idx_low] = configurationAtPathLength(shortened_path, path_lengths, low, q_base);
+    auto [q_high, idx_high] = configurationAtPathLength(shortened_path, path_lengths, high, q_base);
 
     // Samples are on the same segment so shortening would have no effect.
     if (idx_high == idx_low) {
@@ -350,17 +361,17 @@ JointPath PathShortcutter::shortcut(const JointPath& path,
   }
 
   // Final cleanup pass to collapse any redundant vertices remaining at convergence.
-  removeRedundantVertices(path_configs, scene_context, projector);
+  removeRedundantVertices(path_configs, q_base, scene_context, projector);
 
   return shortened_path;
 }
 
-size_t PathShortcutter::removeRedundantVertices(std::vector<Eigen::VectorXd>& path_configs,
-                                                const SceneContext& scene_context,
-                                                std::optional<ConstraintProjector>& projector) {
+size_t PathShortcutter::removeRedundantVertices(
+    std::vector<Eigen::VectorXd>& path_configs, const Eigen::VectorXd& q_base,
+    const SceneContext& scene_context, std::optional<ConstraintProjector>& projector) const {
   const auto& q_indices = joint_group_info_.q_indices;
-  auto q_prev = q_full_;
-  auto q_next = q_full_;
+  auto q_prev = q_base;
+  auto q_next = q_base;
 
   size_t total_removed = 0;
   bool removed_any = true;
@@ -394,7 +405,7 @@ size_t PathShortcutter::removeRedundantVertices(std::vector<Eigen::VectorXd>& pa
 std::optional<std::vector<Eigen::VectorXd>>
 PathShortcutter::constrainedConnect(const Eigen::VectorXd& q_start, const Eigen::VectorXd& q_end,
                                     double max_length, const SceneContext& scene_context,
-                                    ConstraintProjector& projector) {
+                                    ConstraintProjector& projector) const {
   // Mirrors the constrained extension in RRT::growTree.
   const auto& q_indices = joint_group_info_.q_indices;
   const double step_size = options_.constraint_projection.path_step_size;
@@ -431,15 +442,28 @@ PathShortcutter::constrainedConnect(const Eigen::VectorXd& q_start, const Eigen:
   return configs;
 }
 
-tl::expected<Eigen::VectorXd, std::string> PathShortcutter::getPathLengths(const JointPath& path) {
+tl::expected<Eigen::VectorXd, std::string>
+PathShortcutter::getPathLengths(const JointPath& path) const {
+  // The joints outside the group are equal at both ends of every segment, so they add nothing to
+  // the length and any base configuration gives the same result.
+  return pathLengths(path, scene_->getCurrentJointPositions());
+}
+
+std::pair<Eigen::VectorXd, size_t> PathShortcutter::getConfigurationAtPathLength(
+    const JointPath& path, const Eigen::VectorXd& path_lengths, double length) const {
+  return configurationAtPathLength(path, path_lengths, length, scene_->getCurrentJointPositions());
+}
+
+tl::expected<Eigen::VectorXd, std::string>
+PathShortcutter::pathLengths(const JointPath& path, const Eigen::VectorXd& q_base) const {
   if (path.positions.size() < 2) {
     return tl::make_unexpected("Path must contain 2 or more points!");
   }
 
   Eigen::VectorXd path_length_list;
   path_length_list.resize(path.positions.size());
-  auto q_start = q_full_;
-  auto q_end = q_full_;
+  auto q_start = q_base;
+  auto q_end = q_base;
 
   // Iteratively compute path lengths from start to finish
   double path_length = 0.0;
@@ -455,10 +479,11 @@ tl::expected<Eigen::VectorXd, std::string> PathShortcutter::getPathLengths(const
 }
 
 std::pair<Eigen::VectorXd, size_t>
-PathShortcutter::getConfigurationAtPathLength(const JointPath& path,
-                                              const Eigen::VectorXd& path_lengths, double length) {
-  auto q_start = q_full_;
-  auto q_end = q_full_;
+PathShortcutter::configurationAtPathLength(const JointPath& path,
+                                           const Eigen::VectorXd& path_lengths, double length,
+                                           const Eigen::VectorXd& q_base) const {
+  auto q_start = q_base;
+  auto q_end = q_base;
   for (long idx = 1; idx < path_lengths.size() - 1; ++idx) {
     // Find the first waypoint whose cumulative length is >= length.
     if (length > path_lengths(idx)) {
