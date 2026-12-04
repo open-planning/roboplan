@@ -417,6 +417,9 @@ with one row per twist component :math:`[v_x, v_y, v_z, \omega_x, \omega_y, \ome
 The bound is per axis, so the speed along a diagonal can reach :math:`\sqrt{3}` times the per-axis value.
 An infinite entry leaves that axis free, e.g., to limit only the linear speed of the tool.
 
+An optional ``base_frame`` measures the twist relative to another frame instead of the universe frame, e.g., the tool relative to a mobile base.
+:math:`J` is then the relative frame Jacobian (as used by ``FrameTask`` with a base frame), rotated into the base frame's axes, so :math:`v_{\max}` is given along the base frame's axes and motion that carries the frame and the base together is not limited.
+
 Cartesian and joint limits combine: each step satisfies all of them, so the tool moves no faster than its Cartesian limit and no joint moves faster than its own limit.
 ``roboplan_examples/python/example_oink.py`` shows this with ``--max-tool-linear-speed``.
 

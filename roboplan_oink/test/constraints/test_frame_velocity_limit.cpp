@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
@@ -20,12 +21,13 @@ namespace {
 
 constexpr double kDt = 0.01;
 
-/// The twist of `frame` from q0 to q1 over one step, times dt: [Δp, log3(R1 R0^T)], world axes.
-Eigen::Matrix<double, 6, 1> worldAlignedDisplacement(const Scene& scene, const Eigen::VectorXd& q0,
-                                                     const Eigen::VectorXd& q1,
-                                                     const std::string& frame) {
-  const Eigen::Matrix4d T0 = scene.forwardKinematics(q0, frame);
-  const Eigen::Matrix4d T1 = scene.forwardKinematics(q1, frame);
+/// The twist of `frame` from q0 to q1 over one step, times dt: [Δp, log3(R1 R0^T)] of its pose
+/// relative to `base_frame`, along the base frame's axes (world axes if empty).
+Eigen::Matrix<double, 6, 1> frameDisplacement(const Scene& scene, const Eigen::VectorXd& q0,
+                                              const Eigen::VectorXd& q1, const std::string& frame,
+                                              const std::string& base_frame = "") {
+  const Eigen::Matrix4d T0 = scene.forwardKinematics(q0, frame, base_frame);
+  const Eigen::Matrix4d T1 = scene.forwardKinematics(q1, frame, base_frame);
   Eigen::Matrix<double, 6, 1> displacement;
   displacement << T1.topRightCorner<3, 1>() - T0.topRightCorner<3, 1>(),
       pinocchio::log3(
@@ -94,6 +96,8 @@ TEST_F(FrameVelocityLimitTest, InvalidArgumentsThrow) {
   Eigen::Matrix<double, 6, 1> nan = v_max;
   nan(2) = std::numeric_limits<double>::quiet_NaN();
   EXPECT_THROW(FrameVelocityLimit(*oink_, *scene_, "tool0", kDt, nan), std::invalid_argument);
+  EXPECT_THROW(FrameVelocityLimit(*oink_, *scene_, "tool0", kDt, v_max, "not_a_frame"),
+               std::runtime_error);
 }
 
 TEST_F(FrameVelocityLimitTest, BoundsScaleWithDt) {
@@ -122,8 +126,7 @@ TEST_F(FrameVelocityLimitTest, ConstraintMatrixMatchesFiniteDifference) {
   Eigen::VectorXd dq_full = Eigen::VectorXd::Zero(scene_->getModel().nv);
   dq_full(oink_->v_indices) = dq;
   const Eigen::VectorXd q1 = scene_->integrate(q_, dq_full);
-  const Eigen::Matrix<double, 6, 1> displacement =
-      worldAlignedDisplacement(*scene_, q_, q1, "tool0");
+  const Eigen::Matrix<double, 6, 1> displacement = frameDisplacement(*scene_, q_, q1, "tool0");
   EXPECT_TRUE(displacement.isApprox(G * dq, 1e-4)) << displacement.transpose() << "\n"
                                                    << (G * dq).transpose();
 }
@@ -144,7 +147,7 @@ TEST_F(FrameVelocityLimitTest, LimitsToolSpeedTowardFarTarget) {
   const std::vector<Eigen::VectorXd> unlimited = stepTowardFarTarget({}, 1);
   const double max_linear = 0.2;   // m/s per axis
   const double max_angular = 0.5;  // rad/s per axis
-  ASSERT_GT(worldAlignedDisplacement(*scene_, unlimited[0], unlimited[1], "tool0")
+  ASSERT_GT(frameDisplacement(*scene_, unlimited[0], unlimited[1], "tool0")
                 .head<3>()
                 .cwiseAbs()
                 .maxCoeff(),
@@ -160,7 +163,7 @@ TEST_F(FrameVelocityLimitTest, LimitsToolSpeedTowardFarTarget) {
       scene_->forwardKinematics(limited.front(), "tool0").topRightCorner<3, 1>();
   for (size_t i = 1; i < limited.size(); ++i) {
     const Eigen::Matrix<double, 6, 1> displacement =
-        worldAlignedDisplacement(*scene_, limited[i - 1], limited[i], "tool0");
+        frameDisplacement(*scene_, limited[i - 1], limited[i], "tool0");
     // Up to the linearization error of one small step.
     for (int axis = 0; axis < 6; ++axis) {
       EXPECT_LE(std::abs(displacement(axis)), 1.01 * kDt * v_max(axis))
@@ -200,9 +203,73 @@ TEST_F(FrameVelocityLimitTest, CombinesWithJointVelocityLimit) {
     // Up to the QP solver's absolute tolerance (OinkSettings::eps_abs).
     EXPECT_LE(step.cwiseAbs().maxCoeff(), kDt * 0.5 + 1e-6) << "step " << i;
     const Eigen::Matrix<double, 6, 1> displacement =
-        worldAlignedDisplacement(*scene_, configurations[i - 1], configurations[i], "tool0");
+        frameDisplacement(*scene_, configurations[i - 1], configurations[i], "tool0");
     EXPECT_LE(displacement.head<3>().cwiseAbs().maxCoeff(), 1.01 * kDt * 0.1) << "step " << i;
   }
+}
+
+TEST_F(FrameVelocityLimitTest, UniverseBaseFrameIsTheDefault) {
+  const Eigen::Matrix<double, 6, 1> v_max = Eigen::Matrix<double, 6, 1>::Ones();
+  FrameVelocityLimit world_limit(*oink_, *scene_, "tool0", kDt, v_max);
+  FrameVelocityLimit universe_limit(*oink_, *scene_, "tool0", kDt, v_max, "universe");
+  EXPECT_TRUE(world_limit.base_frame.empty());
+  EXPECT_FALSE(world_limit.base_frame_id.has_value());
+  EXPECT_EQ(universe_limit.base_frame, "universe");
+
+  Eigen::MatrixXd G_world(6, oink_->num_variables), G_universe(6, oink_->num_variables);
+  Eigen::VectorXd lower(6), upper(6);
+  ASSERT_TRUE(world_limit.computeQpConstraints(posed(*oink_, *scene_), G_world, lower, upper));
+  ASSERT_TRUE(
+      universe_limit.computeQpConstraints(posed(*oink_, *scene_), G_universe, lower, upper));
+  EXPECT_TRUE(G_universe.isApprox(G_world, 1e-12));
+}
+
+TEST_F(FrameVelocityLimitTest, BaseFrameMatrixMatchesFiniteDifference) {
+  // A moving base: the upper arm, which the shoulder pan and lift joints carry with the tool.
+  FrameVelocityLimit constraint(*oink_, *scene_, "tool0", kDt, Eigen::Matrix<double, 6, 1>::Ones(),
+                                "upper_arm_link");
+  Eigen::MatrixXd G(6, oink_->num_variables);
+  Eigen::VectorXd lower(6), upper(6);
+  ASSERT_TRUE(constraint.computeQpConstraints(posed(*oink_, *scene_), G, lower, upper));
+
+  // A small joint displacement moves the tool relative to the upper arm by G * dq, along the
+  // upper arm's axes.
+  const Eigen::VectorXd dq = 1e-6 * Eigen::VectorXd::Random(oink_->num_variables);
+  Eigen::VectorXd dq_full = Eigen::VectorXd::Zero(scene_->getModel().nv);
+  dq_full(oink_->v_indices) = dq;
+  const Eigen::VectorXd q1 = scene_->integrate(q_, dq_full);
+  const Eigen::Matrix<double, 6, 1> displacement =
+      frameDisplacement(*scene_, q_, q1, "tool0", "upper_arm_link");
+  EXPECT_TRUE(displacement.isApprox(G * dq, 1e-4)) << displacement.transpose() << "\n"
+                                                   << (G * dq).transpose();
+
+  // The shoulder joints (the first two of the arm group) move the tool and the base together.
+  EXPECT_LT(G.leftCols(2).cwiseAbs().maxCoeff(), 1e-12) << G;
+  EXPECT_GT(G.rightCols(4).cwiseAbs().maxCoeff(), 1e-2) << G;
+}
+
+TEST_F(FrameVelocityLimitTest, LimitsToolSpeedRelativeToBaseFrame) {
+  const double max_linear = 0.1;  // m/s per axis, relative to the upper arm
+  Eigen::Matrix<double, 6, 1> v_max;
+  v_max << Eigen::Vector3d::Constant(max_linear), Eigen::Vector3d::Constant(kInfinity);
+  const std::vector<std::shared_ptr<Constraints>> constraints = {
+      std::make_shared<FrameVelocityLimit>(*oink_, *scene_, "tool0", kDt, v_max, "upper_arm_link")};
+  const std::vector<Eigen::VectorXd> configurations = stepTowardFarTarget(constraints, 50);
+
+  double max_world_linear = 0.0;
+  for (size_t i = 1; i < configurations.size(); ++i) {
+    const Eigen::Matrix<double, 6, 1> relative = frameDisplacement(
+        *scene_, configurations[i - 1], configurations[i], "tool0", "upper_arm_link");
+    // Up to the linearization error of one small step.
+    EXPECT_LE(relative.head<3>().cwiseAbs().maxCoeff(), 1.01 * kDt * max_linear) << "step " << i;
+    max_world_linear = std::max(max_world_linear, frameDisplacement(*scene_, configurations[i - 1],
+                                                                    configurations[i], "tool0")
+                                                      .head<3>()
+                                                      .cwiseAbs()
+                                                      .maxCoeff());
+  }
+  // The shoulder joints still move the tool in the world faster than the relative limit.
+  EXPECT_GT(max_world_linear, 2.0 * kDt * max_linear);
 }
 
 }  // namespace roboplan

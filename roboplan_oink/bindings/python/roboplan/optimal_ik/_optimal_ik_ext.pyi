@@ -345,26 +345,34 @@ class AccelerationLimit(Constraints):
 class FrameVelocityLimit(Constraints):
     """
     Constraint to enforce Cartesian velocity limits on a frame (e.g., a tool frame).
-    Bounds each component of the frame's twist [vx, vy, vz, wx, wy, wz], expressed in
-    world-aligned axes, through the frame Jacobian.
+    Bounds each component of the frame's twist [vx, vy, vz, wx, wy, wz] through the frame
+    Jacobian: relative to the universe frame in world axes by default, or relative to an
+    optional base frame (e.g., a mobile base) in that frame's axes.
     """
 
-    def __init__(self, oink: Oink, scene: roboplan.core._core_ext.Scene, frame_name: str, dt: float, v_max: Annotated[NDArray[numpy.float64], dict(shape=(6), order='C')]) -> None:
+    def __init__(self, oink: Oink, scene: roboplan.core._core_ext.Scene, frame_name: str, dt: float, v_max: Annotated[NDArray[numpy.float64], dict(shape=(6), order='C')], base_frame: str = '') -> None:
         """
         Create a frame velocity limit.
 
         Args:
             oink: The Oink solver this constraint will be used with.
-            scene: The scene used to resolve the frame ID.
+            scene: The scene used to resolve the frame IDs.
             frame_name: Name of the constrained frame.
             dt: Control timestep (seconds).
-            v_max: Maximum twist [vx, vy, vz, wx, wy, wz] in world-aligned axes (m/s and
-                rad/s). Use infinity to leave an axis unconstrained.
+            v_max: Maximum twist [vx, vy, vz, wx, wy, wz] (m/s and rad/s), along the base
+                frame's axes (world axes by default). Use infinity to leave an axis
+                unconstrained.
+            base_frame: Optional frame the twist is measured against. If empty, the
+                universe (world) frame.
         """
 
     @property
     def frame_name(self) -> str:
         """Constrained frame name."""
+
+    @property
+    def base_frame(self) -> str:
+        """Base frame name, or empty for the universe frame."""
 
     @property
     def dt(self) -> float:
@@ -375,7 +383,9 @@ class FrameVelocityLimit(Constraints):
 
     @property
     def v_max(self) -> Annotated[NDArray[numpy.float64], dict(shape=(6), order='C')]:
-        """Maximum twist [vx, vy, vz, wx, wy, wz] in world-aligned axes."""
+        """
+        Maximum twist [vx, vy, vz, wx, wy, wz], along the base frame's (or world) axes.
+        """
 
     @v_max.setter
     def v_max(self, arg: Annotated[NDArray[numpy.float64], dict(shape=(6), order='C')], /) -> None: ...
