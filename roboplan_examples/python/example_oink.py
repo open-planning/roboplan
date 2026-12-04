@@ -25,6 +25,7 @@ from roboplan.optimal_ik import (
     ConfigurationTaskOptions,
     FrameTask,
     FrameTaskOptions,
+    FrameVelocityLimit,
     Oink,
     PositionLimit,
     SelfCollisionBarrier,
@@ -46,6 +47,7 @@ def main(
     self_collision_d_max: float = 0.25,
     self_collision_gain: float = 1.0,
     limit_acceleration: bool = False,
+    max_tool_linear_speed: float = 0.0,
     host: str = "localhost",
     port: str = "8000",
 ):
@@ -75,6 +77,9 @@ def main(
         limit_acceleration: If true, adds an acceleration limit. The control loop also feeds
             it a target displacement each step, so the arm brakes into the marker instead of
             overshooting.
+        max_tool_linear_speed: If positive, adds a FrameVelocityLimit that caps the linear
+            speed of each end effector at this value (m/s, per axis), on top of the joint
+            velocity limits. 0 disables it.
         host: The host for the ViserVisualizer.
         port: The port for the ViserVisualizer.
     """
@@ -150,6 +155,14 @@ def main(
         )
         accel_limit = AccelerationLimit(oink, dt, a_max)
         constraints.append(accel_limit)
+
+    # Optional Cartesian speed limit on each end effector. It holds together with the joint
+    # velocity limits above, so the arm slows down whenever either would be exceeded. Rotation
+    # is left free.
+    if max_tool_linear_speed > 0:
+        v_max_tool = np.hstack([np.full(3, max_tool_linear_speed), np.full(3, np.inf)])
+        for name in model_data.ee_names:
+            constraints.append(FrameVelocityLimit(oink, scene, name, dt, v_max_tool))
 
     # Self-collision barrier: keep every collision pair in the model at least
     # `self_collision_d_min` meters apart. Skip when the model has no collision pairs.

@@ -51,6 +51,14 @@ target_link_libraries(
   PRIVATE roboplan_oink GTest::gmock_main GTest::gtest_main
           roboplan_example_models::roboplan_example_models)
 
+add_executable(test_frame_velocity_limit
+               constraints/test_frame_velocity_limit.cpp)
+set_property(TARGET test_frame_velocity_limit PROPERTY CXX_STANDARD 20)
+target_link_libraries(
+  test_frame_velocity_limit
+  PRIVATE roboplan_oink GTest::gmock_main GTest::gtest_main
+          roboplan_example_models::roboplan_example_models)
+
 add_executable(test_relative_pose constraints/test_relative_pose.cpp)
 set_property(TARGET test_relative_pose PROPERTY CXX_STANDARD 20)
 target_link_libraries(
@@ -82,6 +90,7 @@ if(ament_cmake_gtest_FOUND)
   ament_add_gtest_test(test_velocity_limit)
   ament_add_gtest_test(test_position_limit)
   ament_add_gtest_test(test_acceleration_limit)
+  ament_add_gtest_test(test_frame_velocity_limit)
   ament_add_gtest_test(test_relative_pose)
   ament_add_gtest_test(test_position_barrier)
   ament_add_gtest_test(test_self_collision_barrier)
@@ -94,6 +103,7 @@ else()
   gtest_add_tests(TARGET test_position_limit)
   gtest_add_tests(TARGET test_velocity_limit)
   gtest_add_tests(TARGET test_acceleration_limit)
+  gtest_add_tests(TARGET test_frame_velocity_limit)
   gtest_add_tests(TARGET test_relative_pose)
   gtest_add_tests(TARGET test_position_barrier)
   gtest_add_tests(TARGET test_self_collision_barrier)

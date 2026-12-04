@@ -342,6 +342,44 @@ class AccelerationLimit(Constraints):
     @delta_q_target.setter
     def delta_q_target(self, arg: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None, /) -> None: ...
 
+class FrameVelocityLimit(Constraints):
+    """
+    Constraint to enforce Cartesian velocity limits on a frame (e.g., a tool frame).
+    Bounds each component of the frame's twist [vx, vy, vz, wx, wy, wz], expressed in
+    world-aligned axes, through the frame Jacobian.
+    """
+
+    def __init__(self, oink: Oink, scene: roboplan.core._core_ext.Scene, frame_name: str, dt: float, v_max: Annotated[NDArray[numpy.float64], dict(shape=(6), order='C')]) -> None:
+        """
+        Create a frame velocity limit.
+
+        Args:
+            oink: The Oink solver this constraint will be used with.
+            scene: The scene used to resolve the frame ID.
+            frame_name: Name of the constrained frame.
+            dt: Control timestep (seconds).
+            v_max: Maximum twist [vx, vy, vz, wx, wy, wz] in world-aligned axes (m/s and
+                rad/s). Use infinity to leave an axis unconstrained.
+        """
+
+    @property
+    def frame_name(self) -> str:
+        """Constrained frame name."""
+
+    @property
+    def dt(self) -> float:
+        """Control timestep (seconds)."""
+
+    @dt.setter
+    def dt(self, arg: float, /) -> None: ...
+
+    @property
+    def v_max(self) -> Annotated[NDArray[numpy.float64], dict(shape=(6), order='C')]:
+        """Maximum twist [vx, vy, vz, wx, wy, wz] in world-aligned axes."""
+
+    @v_max.setter
+    def v_max(self, arg: Annotated[NDArray[numpy.float64], dict(shape=(6), order='C')], /) -> None: ...
+
 class RelativePoseConstraint(Constraints):
     """
     Constraint that keeps the pose of frame_b relative to frame_a within a per-axis

@@ -11,6 +11,7 @@
 #include <roboplan_oink/barriers/position_barrier.hpp>
 #include <roboplan_oink/barriers/self_collision_barrier.hpp>
 #include <roboplan_oink/constraints/acceleration_limit.hpp>
+#include <roboplan_oink/constraints/frame_velocity_limit.hpp>
 #include <roboplan_oink/constraints/position_limit.hpp>
 #include <roboplan_oink/constraints/relative_pose.hpp>
 #include <roboplan_oink/constraints/velocity_limit.hpp>
@@ -170,6 +171,27 @@ void init_optimal_ik(nanobind::module_& m) {
               "Displacement applied on the previous step.")
       .def_rw("delta_q_target", &AccelerationLimit::delta_q_target,
               "Remaining displacement to the task target, or None to disable target braking.");
+
+  nanobind::class_<FrameVelocityLimit, Constraints>(
+      m, "FrameVelocityLimit",
+      "Constraint to enforce Cartesian velocity limits on a frame (e.g., a tool frame).\n"
+      "Bounds each component of the frame's twist [vx, vy, vz, wx, wy, wz], expressed in\n"
+      "world-aligned axes, through the frame Jacobian.")
+      .def(nanobind::init<const Oink&, const Scene&, const std::string&, double,
+                          const Eigen::Matrix<double, 6, 1>&>(),
+           "oink"_a, "scene"_a, "frame_name"_a, "dt"_a, "v_max"_a,
+           "Create a frame velocity limit.\n\n"
+           "Args:\n"
+           "    oink: The Oink solver this constraint will be used with.\n"
+           "    scene: The scene used to resolve the frame ID.\n"
+           "    frame_name: Name of the constrained frame.\n"
+           "    dt: Control timestep (seconds).\n"
+           "    v_max: Maximum twist [vx, vy, vz, wx, wy, wz] in world-aligned axes (m/s and\n"
+           "        rad/s). Use infinity to leave an axis unconstrained.")
+      .def_ro("frame_name", &FrameVelocityLimit::frame_name, "Constrained frame name.")
+      .def_rw("dt", &FrameVelocityLimit::dt, "Control timestep (seconds).")
+      .def_rw("v_max", &FrameVelocityLimit::v_max,
+              "Maximum twist [vx, vy, vz, wx, wy, wz] in world-aligned axes.");
 
   nanobind::class_<RelativePoseConstraint, Constraints>(
       m, "RelativePoseConstraint",
