@@ -2,6 +2,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -289,6 +290,52 @@ TEST_F(RoboPlanToppraTest, AdaptiveWithCollidingFinalWaypoint) {
   auto toppra = PathParameterizerTOPPRA(scene, "arm");
   auto result = toppra.generate(path, {0.01, SplineFittingMode::Adaptive});
   ASSERT_TRUE(result.has_value()) << result.error();
+}
+
+TEST_F(RoboPlanToppraTest, CollisionCheckWithReferenceConfiguration) {
+  ASSERT_TRUE(scene->addGroup("wrist", {"wrist_1_joint", "wrist_2_joint", "wrist_3_joint"}));
+
+  const Eigen::VectorXd q_blocked{{1.5, -1.2, 1.5, -1.9, -1.57, 0.0}};
+  Eigen::VectorXd q_clear = q_blocked;
+  q_clear[0] -= std::numbers::pi;
+  Eigen::Matrix4d obstacle_tform = Eigen::Matrix4d::Identity();
+  obstacle_tform.topRightCorner<3, 1>() =
+      scene->forwardKinematics(q_blocked, "forearm_link").topRightCorner<3, 1>();
+  ASSERT_TRUE(scene->addBoxGeometry("obstacle", "universe", Box(0.15, 0.15, 0.15), obstacle_tform,
+                                    Eigen::Vector4d(1.0, 0.0, 0.0, 1.0)));
+  ASSERT_TRUE(scene->hasCollisions(q_blocked));
+  ASSERT_FALSE(scene->hasCollisions(q_clear));
+
+  JointPath path;
+  path.joint_names = {"wrist_1_joint", "wrist_2_joint", "wrist_3_joint"};
+  const Eigen::VectorXd start = q_clear.tail<3>();
+  const Eigen::VectorXd goal = Eigen::Vector3d(-1.0, -0.5, 1.0);
+  path.positions = {start, 0.5 * (start + goal), goal};
+
+  auto toppra = PathParameterizerTOPPRA(scene, "wrist");
+  const TOPPRAOptions cubic{0.01, SplineFittingMode::Cubic};
+
+  scene->setJointPositions(q_clear);
+  const auto expected_cubic = toppra.generate(path, cubic);
+  ASSERT_TRUE(expected_cubic.has_value()) << expected_cubic.error();
+  const auto expected_hermite = toppra.generate(path, {0.01, SplineFittingMode::Hermite});
+  ASSERT_TRUE(expected_hermite.has_value()) << expected_hermite.error();
+  ASSERT_LT(expected_cubic->times.back(), expected_hermite->times.back());
+
+  scene->setJointPositions(q_blocked);
+  const auto blocked = toppra.generate(path, cubic);
+  ASSERT_TRUE(blocked.has_value()) << blocked.error();
+  EXPECT_DOUBLE_EQ(blocked->times.back(), expected_hermite->times.back());
+
+  const auto cleared = toppra.generate(path, cubic, q_clear);
+  ASSERT_TRUE(cleared.has_value()) << cleared.error();
+  EXPECT_DOUBLE_EQ(cleared->times.back(), expected_cubic->times.back());
+  EXPECT_EQ(scene->getCurrentJointPositions(), q_blocked);
+
+  EXPECT_FALSE(toppra.generate(path, cubic, Eigen::VectorXd::Zero(3)).has_value());
+  Eigen::VectorXd q_out_of_limits = q_clear;
+  q_out_of_limits[1] = 100.0;
+  EXPECT_FALSE(toppra.generate(path, cubic, q_out_of_limits).has_value());
 }
 
 TEST_F(RoboPlanToppraTest, ShortPathLinearBlend) {

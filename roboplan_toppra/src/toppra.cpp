@@ -123,7 +123,8 @@ PathParameterizerTOPPRA::PathParameterizerTOPPRA(const std::shared_ptr<Scene> sc
 }
 
 tl::expected<toppra::Vectors, std::string>
-PathParameterizerTOPPRA::getPathPositionVectors(const JointPath& path) {
+PathParameterizerTOPPRA::getPathPositionVectors(const JointPath& path,
+                                                const Eigen::VectorXd& q_base) {
   // If the joint group contains any planar joints, densely resample each edge using the scene's
   // SE(2)-aware interpolation. Otherwise the cubic spline would treat (x, y, theta) as independent
   // Euclidean scalars and produce a straight-line motion in (x, y), which diverges from the
@@ -134,8 +135,9 @@ PathParameterizerTOPPRA::getPathPositionVectors(const JointPath& path) {
     resampled_positions.push_back(path.positions.front());
     for (size_t idx = 1; idx < path.positions.size(); ++idx) {
       const auto q_start_full =
-          scene_->toFullJointPositions(group_name_, path.positions.at(idx - 1));
-      const auto q_end_full = scene_->toFullJointPositions(group_name_, path.positions.at(idx));
+          scene_->toFullJointPositions(group_name_, path.positions.at(idx - 1), q_base);
+      const auto q_end_full =
+          scene_->toFullJointPositions(group_name_, path.positions.at(idx), q_base);
       const auto distance = scene_->configurationDistance(q_start_full, q_end_full);
       const auto num_steps =
           std::max<size_t>(1, static_cast<size_t>(std::ceil(distance / kPlanarResampleStep)));
@@ -215,7 +217,13 @@ PathParameterizerTOPPRA::generateCubicHermiteSpline(const toppra::Vectors& path_
 }
 
 tl::expected<JointTrajectory, std::string>
-PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& options) {
+PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& options,
+                                  const std::optional<Eigen::VectorXd>& q_reference) {
+  if (q_reference) {
+    if (const auto valid = scene_->validateReferencePositions(*q_reference); !valid) {
+      return tl::make_unexpected("Bad reference configuration: " + valid.error());
+    }
+  }
   if (path.positions.size() < 2) {
     return tl::make_unexpected("Path must have at least 2 points.");
   }
@@ -244,7 +252,14 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
       acc_upper_limits_ * options.acceleration_scale);
   toppra::LinearConstraintPtrs constraints = {vel_constraint, acc_constraint};
 
-  auto maybe_path_pos_vecs = getPathPositionVectors(path);
+  // Snapshot the scene into a private context. The joints outside the group stay at q_reference,
+  // if given, else at the scene's current positions.
+  SceneContext scene_context(*scene_);
+  if (q_reference) {
+    scene_context.setJointPositions(*q_reference);
+  }
+
+  auto maybe_path_pos_vecs = getPathPositionVectors(path, scene_context.getJointPositions());
   if (!maybe_path_pos_vecs) {
     return tl::make_unexpected("Failed to extract position vectors from path: " +
                                maybe_path_pos_vecs.error());
@@ -274,14 +289,10 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
     break;
   }
 
-  // Snapshot the scene geometry into a private collision context for the collision-check loop
-  // below, so it uses its own scratch rather than the Scene's shared collision data.
-  const SceneContext scene_context(*scene_);
-
   // Inserting waypoints cannot fix colliding endpoints, so skip straight to the fallback.
   if (max_collision_iterations > 0) {
-    const auto q_start = scene_->toFullJointPositions(group_name_, path.positions.front());
-    const auto q_end = scene_->toFullJointPositions(group_name_, path.positions.back());
+    const auto q_start = scene_context.toFullJointPositions(group_name_, path.positions.front());
+    const auto q_end = scene_context.toFullJointPositions(group_name_, path.positions.back());
     if (scene_context.hasCollisions(q_start) || scene_context.hasCollisions(q_end)) {
       max_collision_iterations = 0;
     }
@@ -318,7 +329,8 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
         return tl::make_unexpected("Failed to collision check geometric path: " +
                                    maybe_q_expanded.error());
       }
-      const auto q_full = scene_->toFullJointPositions(group_name_, maybe_q_expanded.value());
+      const auto q_full =
+          scene_context.toFullJointPositions(group_name_, maybe_q_expanded.value());
 
       // If a collision is found, add a waypoint in the middle of the current and next point.
       // Don't add points in the final iteration, as it is not needed.
@@ -344,7 +356,8 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
   // Hermite mode or if we didn't find a collision-free path with the other modes. Clear the blend
   // path flag so the gridpoint seeding below does not reuse a colliding linear blend path.
   if (!found_collision_free_path) {
-    geom_path = generateCubicHermiteSpline(getPathPositionVectors(path).value());
+    geom_path = generateCubicHermiteSpline(
+        getPathPositionVectors(path, scene_context.getJointPositions()).value());
     using_blend_path = false;
   }
 
