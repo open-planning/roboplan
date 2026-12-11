@@ -56,7 +56,7 @@ else()
   FetchContent_Declare(
     proxsuite
     GIT_REPOSITORY https://github.com/Simple-Robotics/proxsuite.git
-    GIT_TAG v0.8.3
+    GIT_TAG v0.8.4
     GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(proxsuite)
 
