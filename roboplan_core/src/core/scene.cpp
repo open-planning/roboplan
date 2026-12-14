@@ -503,7 +503,20 @@ bool Scene::isValidConfiguration(const Eigen::VectorXd& q) const {
 
     switch (info.type) {
     case JointType::FLOATING:
-      throw std::runtime_error("Floating joints not yet supported by isValidConfiguration.");
+      // The translation can be bounded, but the rotation is always valid.
+      for (size_t idx = 0; idx < 3; ++idx) {
+        const auto& lo = info.limits.min_position[idx];
+        const auto& hi = info.limits.max_position[idx];
+        if (q(q_idx + idx) < lo || q(q_idx + idx) > hi) {
+          return false;
+        }
+      }
+
+      // Check that the quaternion is normalized, though.
+      if (std::abs(q.segment<4>(q_idx + 3).squaredNorm() - 1.0) > kUnitCircleTol) {
+        return false;
+      }
+      break;
     case JointType::PLANAR:
       // The first 2 DOFs (translation) can be bounded, but the last (rotation) is always valid.
       // However, we still check that it is on the unit circle.
@@ -537,6 +550,19 @@ bool Scene::isValidConfiguration(const Eigen::VectorXd& q) const {
     q_idx += info.num_position_dofs;
   }
   return true;
+}
+
+tl::expected<void, std::string>
+Scene::validateReferencePositions(const Eigen::VectorXd& q_reference) const {
+  if (q_reference.size() != model_.nq) {
+    return tl::make_unexpected("Reference configuration has " + std::to_string(q_reference.size()) +
+                               " positions, but the model has nq=" + std::to_string(model_.nq) +
+                               ".");
+  }
+  if (!isValidConfiguration(q_reference)) {
+    return tl::make_unexpected("Reference configuration violates joint limits.");
+  }
+  return {};
 }
 
 Eigen::VectorXd Scene::clampToValidConfiguration(const Eigen::VectorXd& q) const {

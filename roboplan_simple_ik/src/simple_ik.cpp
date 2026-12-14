@@ -1,6 +1,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 #include <roboplan/core/math_utils.hpp>
 #include <roboplan/core/scene_context.hpp>
@@ -59,7 +60,8 @@ SimpleIk::SimpleIk(const std::shared_ptr<Scene> scene, const SimpleIkOptions& op
 };
 
 bool SimpleIk::solveIk(const std::vector<CartesianConfiguration>& goals,
-                       const JointConfiguration& start, JointConfiguration& solution) {
+                       const JointConfiguration& start, JointConfiguration& solution,
+                       const std::optional<Eigen::VectorXd>& q_reference) {
   const auto start_time = std::chrono::steady_clock::now();
   const std::chrono::duration<double> timeout(options_.max_time);
 
@@ -67,6 +69,13 @@ bool SimpleIk::solveIk(const std::vector<CartesianConfiguration>& goals,
   // concurrently on one Scene.
   SceneContext context(*scene_);
   context.setRngSeed(static_cast<unsigned int>(rng_gen_()));
+
+  if (q_reference) {
+    if (const auto valid = scene_->validateReferencePositions(*q_reference); !valid) {
+      throw std::runtime_error("Bad reference configuration: " + valid.error());
+    }
+    context.setJointPositions(*q_reference);
+  }
 
   const auto& model = scene_->getModel();
   pinocchio::Data& data = context.getData();

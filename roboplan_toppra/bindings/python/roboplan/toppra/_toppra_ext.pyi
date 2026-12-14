@@ -1,6 +1,8 @@
 import enum
-from typing import overload
+from typing import Annotated, overload
 
+import numpy
+from numpy.typing import NDArray
 import roboplan.core._core_ext
 
 
@@ -86,7 +88,7 @@ class PathParameterizerTOPPRA:
 
     def __init__(self, scene: roboplan.core._core_ext.Scene, group_name: str = '') -> None: ...
 
-    def generate(self, path: roboplan.core._core_ext.JointPath, options: TOPPRAOptions = ...) -> roboplan.core._core_ext.JointTrajectory:
+    def generate(self, path: roboplan.core._core_ext.JointPath, options: TOPPRAOptions = ..., q_reference: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None = None) -> roboplan.core._core_ext.JointTrajectory:
         """
-        Time-parameterizes a joint-space path using TOPP-RA. Planar joint velocities and accelerations are limited and reported in the joint's body frame.
+        Time-parameterizes a joint-space path using TOPP-RA. Planar joint velocities and accelerations are limited and reported in the joint's body frame. The fitted path is collision checked (all modes but Hermite) with the joints outside the group at q_reference, or at the scene's current positions if it is None.
         """

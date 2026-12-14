@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -78,16 +79,23 @@ public:
   /// body frame.
   /// @param path The path to time parameterize.
   /// @param options Options controlling the time parameterization. Refer to TOPPRAOptions.
+  /// @param q_reference The full joint positions of the joints outside the group, used to
+  /// collision check the fitted path (all modes but Hermite). If nullopt, the current joint
+  /// positions are used.
   /// @return The trajectory if successful, else a string describing the error.
-  tl::expected<JointTrajectory, std::string> generate(const JointPath& path,
-                                                      const TOPPRAOptions& options = {});
+  tl::expected<JointTrajectory, std::string>
+  generate(const JointPath& path, const TOPPRAOptions& options = {},
+           const std::optional<Eigen::VectorXd>& q_reference = std::nullopt);
 
 private:
   /// @brief Helper function to convert the raw joint path to TOPP-RA compatible position vectors.
   /// @param path The joint path to convert.
+  /// @param q_base The full joint positions supplying the joints outside the group, used to
+  /// interpolate planar joints.
   /// @return The TOPP-RA compatible vectors of collapsed joint paths if successful, else a string
   /// describing the error.
-  tl::expected<toppra::Vectors, std::string> getPathPositionVectors(const JointPath& path);
+  tl::expected<toppra::Vectors, std::string> getPathPositionVectors(const JointPath& path,
+                                                                    const Eigen::VectorXd& q_base);
 
   /// @brief Helper function to extract a natural cubic spline from a joint path.
   /// @details This defines zero velocity and acceleration at the endpoints only, meaning that

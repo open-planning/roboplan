@@ -169,4 +169,49 @@ TEST_F(RoboPlanSimpleIkTest, RestartsOnlyRandomizeGroupJoints) {
   EXPECT_FALSE(scene->hasCollisions(q_solution));
 }
 
+TEST_F(RoboPlanSimpleIkTest, SolveIkWithReferenceConfiguration) {
+  // Solve for every arm joint except the shoulder pan; the pan comes from the reference.
+  const std::string sub_group_name = "arm_without_pan";
+  ASSERT_TRUE(scene->addGroupFromChain(sub_group_name, "shoulder_link", "tool0").has_value());
+
+  // The goal is reachable by the 5-DOF group only with the pan joint at 1.0, while the scene's
+  // current positions have it at zero.
+  const Eigen::VectorXd q_arm{{1.0, -1.0, 1.0, -1.5, -1.5, 0.0}};
+  const auto q_goal = scene->toFullJointPositions(kGroupName, q_arm);
+  const Eigen::VectorXd q_scene = scene->getCurrentJointPositions();
+  ASSERT_NE(q_scene[0], q_goal[0]);
+  Eigen::VectorXd q_reference = q_scene;
+  q_reference[0] = q_goal[0];
+
+  CartesianConfiguration goal;
+  goal.base_frame = kBaseFrame;
+  goal.tip_frame = kTipFrame;
+  goal.tform = scene->forwardKinematics(q_goal, kTipFrame, kBaseFrame);
+
+  SimpleIkOptions options;
+  options.group_name = sub_group_name;
+  options.max_time = kMaxSolveTime;
+  auto ik = std::make_unique<SimpleIk>(scene, options);
+  ik->setRngSeed(286);
+
+  JointConfiguration start;
+  start.positions = Eigen::VectorXd::Zero(5);
+  JointConfiguration solution;
+
+  // With the reference, the goal is reached and the scene's positions are left untouched.
+  ASSERT_TRUE(ik->solveIk(goal, start, solution, q_reference));
+  ASSERT_EQ(solution.positions.size(), 5);
+  const auto q_solution =
+      scene->toFullJointPositions(sub_group_name, solution.positions, q_reference);
+  const auto achieved = scene->forwardKinematics(q_solution, kTipFrame, kBaseFrame);
+  EXPECT_TRUE(achieved.isApprox(goal.tform, 1e-2));
+  EXPECT_TRUE(scene->getCurrentJointPositions().isApprox(q_scene));
+
+  // A reference of the wrong size, or outside the joint limits, is rejected.
+  EXPECT_THROW(ik->solveIk(goal, start, solution, Eigen::VectorXd::Zero(1)), std::runtime_error);
+  Eigen::VectorXd q_out_of_limits = q_reference;
+  q_out_of_limits[1] = 100.0;
+  EXPECT_THROW(ik->solveIk(goal, start, solution, q_out_of_limits), std::runtime_error);
+}
+
 }  // namespace roboplan

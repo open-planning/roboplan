@@ -71,7 +71,12 @@ int main(int /*argc*/, char* /*argv*/[]) {
     shortcutting_options.max_step_size = options.collision_check_step_size;
     shortcutting_options.max_iters = 1000;
     auto shortcutter = PathShortcutter(scene, shortcutting_options);
-    path = shortcutter.shortcut(path);
+    const auto maybe_shortened = shortcutter.shortcut(path);
+    if (!maybe_shortened) {
+      std::cerr << "Shortcutting failed: " << maybe_shortened.error() << std::endl;
+      return 1;
+    }
+    path = *maybe_shortened;
     std::cout << "Shortcutted path:\n" << path << std::endl;
   }
 

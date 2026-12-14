@@ -131,7 +131,7 @@ TEST_F(RoboPlanPathUtilsTest, testShortcutPath) {
 
   // This path can actually be made shorter
   auto test_path = getTestPath(4);
-  auto shortened_path = shortcutter.shortcut(test_path);
+  auto shortened_path = shortcutter.shortcut(test_path).value();
 
   // Verify the shortcut path length is strictly less than the original.
   const auto orig_path_lengths = shortcutter.getPathLengths(test_path).value();
@@ -157,7 +157,7 @@ TEST_F(RoboPlanPathUtilsTest, testShortcutRemovesRedundantVertices) {
     collinear_path.positions.push_back(q);
   }
 
-  auto shortened_path = shortcutter.shortcut(collinear_path);
+  auto shortened_path = shortcutter.shortcut(collinear_path).value();
 
   ASSERT_EQ(shortened_path.positions.size(), 2u);
   EXPECT_DOUBLE_EQ(shortened_path.positions.front()(0), 0.0);
@@ -176,7 +176,7 @@ TEST_F(RoboPlanPathUtilsTest, testShortcutConvergenceStopsEarly) {
   // With a small convergence window, an already-straight path (no possible improvement) should
   // return quickly without error, still preserving its endpoints.
   auto test_path = getTestPath(4);
-  auto shortened_path = shortcutter.shortcut(test_path);
+  auto shortened_path = shortcutter.shortcut(test_path).value();
 
   ASSERT_GE(shortened_path.positions.size(), 2u);
   EXPECT_DOUBLE_EQ(shortened_path.positions.front()(0), test_path.positions.front()(0));
