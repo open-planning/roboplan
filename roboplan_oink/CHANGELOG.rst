@@ -2,8 +2,8 @@
 Changelog for package roboplan_oink
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.9.0 (2026-12-14)
+------------------
 * Bump ProxSuite to 0.8.4 (`#405 <https://github.com/open-planning/roboplan/issues/405>`_)
 * Remove hpp-fcl backwards compatibility includes/imports (`#418 <https://github.com/open-planning/roboplan/issues/418>`_)
 * Add SceneContext::computeDistanceJacobian and use it in OInK (`#408 <https://github.com/open-planning/roboplan/issues/408>`_)

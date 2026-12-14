@@ -2,8 +2,8 @@
 Changelog for package roboplan_example_models
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.9.0 (2026-12-14)
+------------------
 * Add NamedJointState support (`#411 <https://github.com/open-planning/roboplan/issues/411>`_)
 * Contributors: Andrew Hoelscher
 
