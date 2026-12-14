@@ -329,8 +329,7 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
         return tl::make_unexpected("Failed to collision check geometric path: " +
                                    maybe_q_expanded.error());
       }
-      const auto q_full =
-          scene_context.toFullJointPositions(group_name_, maybe_q_expanded.value());
+      const auto q_full = scene_context.toFullJointPositions(group_name_, maybe_q_expanded.value());
 
       // If a collision is found, add a waypoint in the middle of the current and next point.
       // Don't add points in the final iteration, as it is not needed.
