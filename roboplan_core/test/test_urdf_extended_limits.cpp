@@ -103,7 +103,7 @@ const std::string kUrdfWithMimic = R"(
 namespace roboplan {
 
 // Only urdfdom 3.0.0+ accepts a URDF 1.2 document and parses its `acceleration` / `jerk`
-// attributes. The older releases shipped by ROS 2 Jazzy and Kilted reject versions above 1.0,
+// attributes. The older releases shipped before ROS 2 Lyrical reject versions above 1.0,
 // so the 1.2 fixtures below cannot be parsed there. Probe once instead of assuming.
 bool urdfExtendedLimitsSupported() {
   static const bool supported = [] {

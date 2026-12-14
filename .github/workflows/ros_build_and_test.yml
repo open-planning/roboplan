@@ -13,8 +13,6 @@ jobs:
         include:
           - ros_distro: jazzy
             generate_python_stubs: "ON"
-          - ros_distro: kilted
-            generate_python_stubs: "ON"
           - ros_distro: lyrical
             generate_python_stubs: "ON"
           - ros_distro: rolling

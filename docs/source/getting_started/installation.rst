@@ -189,26 +189,26 @@ With Pixi
 **Supported platforms:** Linux, macOS, Windows
 
 The Pixi workflow also provides ROS dependencies through `RoboStack <https://robostack.github.io/>`_, with no system install required.
-Each supported distro is its own Pixi environment: ``rolling``, ``lyrical``, ``kilted``, ``jazzy``.
+Each supported distro is its own Pixi environment: ``rolling``, ``lyrical``, ``jazzy``.
 
 Use the following to build and execute with ``colcon``.
 
 ::
 
     # One-time colcon mixin setup
-    pixi run -e kilted setup
+    pixi run -e jazzy setup
 
     # Build and test
-    pixi run -e kilted build
-    pixi run -e kilted test
-    pixi run -e kilted test-result
+    pixi run -e jazzy build
+    pixi run -e jazzy test
+    pixi run -e jazzy test-result
 
     # Or run an example from an interactive shell
-    pixi shell -e kilted
+    pixi shell -e jazzy
     source install/setup.bash
     ros2 run roboplan_examples example_scene
 
-Substitute ``kilted`` for whichever distro you want to target.
+Substitute ``jazzy`` for whichever distro you want to target.
 
 Directly
 ^^^^^^^^
