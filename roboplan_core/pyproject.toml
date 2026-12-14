@@ -11,7 +11,7 @@ build-backend = "cmeel.build"
 
 [project]
 name = "roboplan-core"
-version = "0.8.0"
+version = "0.9.0"
 description = "Core types, scene representation, and utilities for RoboPlan."
 readme = "README.md"
 license = "MIT"
@@ -23,7 +23,7 @@ dependencies = [
     "cmeel-urdfdom[build] >=6",
     "cmeel-yaml-cpp >=0.8, <0.9; platform_system != 'Windows'",
     "pin >=4.1.0, <4.2",
-    "roboplan-common ==0.8.0",
+    "roboplan-common ==0.9.0",
 ]
 
 [project.urls]
@@ -42,7 +42,7 @@ cpp-expected = ">=1.1"
 eigen = ">=3.4"
 pinocchio = ">=4.1.0,<5"
 tinyxml2 = "*"
-yaml-cpp = ">=0.8.0,<0.9"
+yaml-cpp = ">=0.9.0,<0.9"
 python = { workspace = true }
 nanobind = { workspace = true }
 gtest = { workspace = true }
