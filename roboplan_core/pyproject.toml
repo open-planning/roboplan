@@ -42,7 +42,7 @@ cpp-expected = ">=1.1"
 eigen = ">=3.4"
 pinocchio = ">=4.1.0,<5"
 tinyxml2 = "*"
-yaml-cpp = ">=0.9.0,<0.9"
+yaml-cpp = ">=0.8,<0.9"
 python = { workspace = true }
 nanobind = { workspace = true }
 gtest = { workspace = true }
