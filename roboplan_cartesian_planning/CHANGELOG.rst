@@ -2,6 +2,12 @@
 Changelog for package roboplan_cartesian_planning
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Return colliding pairs as name pairs instead of strings (`#413 <https://github.com/open-planning/roboplan/issues/413>`_)
+* Error if time-optimal Cartesian plan is in collision (`#397 <https://github.com/open-planning/roboplan/issues/397>`_)
+* Contributors: Sebastian Castro, Michela Cavuoto
+
 0.8.0 (2026-10-31)
 ------------------
 * Cartesian path planning robustness improvements (`#393 <https://github.com/open-planning/roboplan/issues/393>`_)

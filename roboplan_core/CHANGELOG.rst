@@ -2,6 +2,23 @@
 Changelog for package roboplan
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Drop ROS 2 Kilted (`#422 <https://github.com/open-planning/roboplan/issues/422>`_)
+* Add `q_reference` to RRT, path shortcutting, SimpleIk, and TOPPRA (`#420 <https://github.com/open-planning/roboplan/issues/420>`_)
+* Remove hpp-fcl backwards compatibility includes/imports (`#418 <https://github.com/open-planning/roboplan/issues/418>`_)
+* Disallow object names that shadow model frames (`#417 <https://github.com/open-planning/roboplan/issues/417>`_)
+* Add missing `const` for Eigen::Matrix4d argument (`#416 <https://github.com/open-planning/roboplan/issues/416>`_)
+* Add `clone` function for Scenes (`#414 <https://github.com/open-planning/roboplan/issues/414>`_)
+* Add NamedJointState support (`#411 <https://github.com/open-planning/roboplan/issues/411>`_)
+* Return colliding pairs as name pairs instead of strings (`#413 <https://github.com/open-planning/roboplan/issues/413>`_)
+* Add SceneContext::computeDistanceJacobian and use it in OInK (`#408 <https://github.com/open-planning/roboplan/issues/408>`_)
+* Let add*Geometry exclude collision pairs with allowed_collision_bodies (`#403 <https://github.com/open-planning/roboplan/issues/403>`_)
+* Error if time-optimal Cartesian plan is in collision (`#397 <https://github.com/open-planning/roboplan/issues/397>`_)
+* Add Scene::removeGroup (`#400 <https://github.com/open-planning/roboplan/issues/400>`_)
+* Do not copy in Scene::getJointInfo() and Scene::getJointGroupInfo() (`#395 <https://github.com/open-planning/roboplan/issues/395>`_)
+* Contributors: Andrew Hoelscher, Ortisa Poci, Laiba Zahid, Sebastian Castro, Sebastian Jahr, Michela Cavuoto
+
 0.8.0 (2026-10-31)
 ------------------
 * Repo passthrough before 0.8.0 release (`#392 <https://github.com/open-planning/roboplan/issues/392>`_)

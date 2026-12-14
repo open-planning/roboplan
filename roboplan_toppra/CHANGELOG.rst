@@ -2,6 +2,15 @@
 Changelog for package roboplan_toppra
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Add `q_reference` to RRT, path shortcutting, SimpleIk, and TOPPRA (`#420 <https://github.com/open-planning/roboplan/issues/420>`_)
+* TOPP-RA: Validate non-positive velocity/acceleration limits and prevent edge case segfault with adaptive algorithm (`#419 <https://github.com/open-planning/roboplan/issues/419>`_)
+* Add Scene::removeGroup (`#400 <https://github.com/open-planning/roboplan/issues/400>`_)
+* Bump to toppra 0.6.11 (`#398 <https://github.com/open-planning/roboplan/issues/398>`_)
+* Do not copy in Scene::getJointInfo() and Scene::getJointGroupInfo() (`#395 <https://github.com/open-planning/roboplan/issues/395>`_)
+* Contributors: Andrew Hoelscher, Ortisa Poci, Laiba Zahid, Sebastian Castro
+
 0.8.0 (2026-10-31)
 ------------------
 * Cartesian path planning robustness improvements (`#393 <https://github.com/open-planning/roboplan/issues/393>`_)
