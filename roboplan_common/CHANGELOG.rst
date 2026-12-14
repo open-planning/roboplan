@@ -2,6 +2,9 @@
 Changelog for package roboplan_common
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.0 (2026-12-14)
+------------------
+
 0.8.0 (2026-10-31)
 ------------------
 * Don't install into CONDA_PREFIX in pixi build (`#382 <https://github.com/open-planning/roboplan/issues/382>`_)

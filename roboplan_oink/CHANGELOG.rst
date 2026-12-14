@@ -2,6 +2,16 @@
 Changelog for package roboplan_oink
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.0 (2026-12-14)
+------------------
+* Bump ProxSuite to 0.8.4 (`#405 <https://github.com/open-planning/roboplan/issues/405>`_)
+* Remove hpp-fcl backwards compatibility includes/imports (`#418 <https://github.com/open-planning/roboplan/issues/418>`_)
+* Add SceneContext::computeDistanceJacobian and use it in OInK (`#408 <https://github.com/open-planning/roboplan/issues/408>`_)
+* Singularity threshold in OInK FrameTask and tune example defaults (`#401 <https://github.com/open-planning/roboplan/issues/401>`_)
+* Add Scene::removeGroup (`#400 <https://github.com/open-planning/roboplan/issues/400>`_)
+* Do not copy in Scene::getJointInfo() and Scene::getJointGroupInfo() (`#395 <https://github.com/open-planning/roboplan/issues/395>`_)
+* Contributors: Laiba Zahid, Sebastian Castro, Sebastian Jahr
+
 0.8.0 (2026-10-31)
 ------------------
 * Repo passthrough before 0.8.0 release (`#392 <https://github.com/open-planning/roboplan/issues/392>`_)

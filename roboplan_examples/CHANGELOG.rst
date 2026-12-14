@@ -2,6 +2,16 @@
 Changelog for package roboplan_examples
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.0 (2026-12-14)
+------------------
+* Add `q_reference` to RRT, path shortcutting, SimpleIk, and TOPPRA (`#420 <https://github.com/open-planning/roboplan/issues/420>`_)
+* Remove hpp-fcl backwards compatibility includes/imports (`#418 <https://github.com/open-planning/roboplan/issues/418>`_)
+* Add NamedJointState support (`#411 <https://github.com/open-planning/roboplan/issues/411>`_)
+* Singularity threshold in OInK FrameTask and tune example defaults (`#401 <https://github.com/open-planning/roboplan/issues/401>`_)
+* Add Scene::removeGroup (`#400 <https://github.com/open-planning/roboplan/issues/400>`_)
+* Do not copy in Scene::getJointInfo() and Scene::getJointGroupInfo() (`#395 <https://github.com/open-planning/roboplan/issues/395>`_)
+* Contributors: Andrew Hoelscher, Ortisa Poci, Laiba Zahid, Sebastian Castro
+
 0.8.0 (2026-10-31)
 ------------------
 * Cartesian path planning robustness improvements (`#393 <https://github.com/open-planning/roboplan/issues/393>`_)

@@ -2,6 +2,11 @@
 Changelog for package roboplan_example_models
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.0 (2026-12-14)
+------------------
+* Add NamedJointState support (`#411 <https://github.com/open-planning/roboplan/issues/411>`_)
+* Contributors: Andrew Hoelscher
+
 0.8.0 (2026-10-31)
 ------------------
 * Add Stretch 4 PG4 gripper model  (`#374 <https://github.com/open-planning/roboplan/issues/374>`_)
