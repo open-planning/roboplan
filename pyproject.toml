@@ -207,7 +207,6 @@ lint = { features = ["lint"], no-default-feature = true }
 # ROS 2 environments
 rolling = { features = ["ros", "toolchain", "rolling"]}
 lyrical = { features = ["ros", "toolchain", "lyrical"]}
-kilted = { features = ["ros", "toolchain", "kilted"]}
 jazzy = { features = ["ros", "toolchain", "jazzy"]}
 
 [tool.pixi.feature.ros.dependencies]
@@ -276,18 +275,6 @@ ros-lyrical-ros-core = "*"
 
 [tool.pixi.feature.lyrical.activation.env]
 ROS_DISTRO = "lyrical"
-
-##################
-## ROS 2 Kilted ##
-##################
-[tool.pixi.feature.kilted]
-channels = ["https://prefix.dev/robostack-kilted"]
-
-[tool.pixi.feature.kilted.dependencies]
-ros-kilted-ros-core = "*"
-
-[tool.pixi.feature.kilted.activation.env]
-ROS_DISTRO = "kilted"
 
 #################
 ## ROS 2 Jazzy ##

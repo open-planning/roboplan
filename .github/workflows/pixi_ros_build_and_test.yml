@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        ros_distro: [rolling, lyrical, kilted, jazzy]
+        ros_distro: [rolling, lyrical, jazzy]
 
     runs-on: ${{ matrix.os }}
     defaults:
