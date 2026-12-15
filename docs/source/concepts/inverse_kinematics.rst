@@ -401,6 +401,28 @@ Call ``setLastVelocity(v_prev)`` once per control step (before solving) with the
    The braking bounds are never allowed to tighten past what :math:`a_{\max}` can actually achieve in one step, so a row can never come out infeasible.
    Without that clamp, a joint approaching a limit (or one that has just overshot its target) could be asked for a deceleration it cannot deliver, and the QP would resolve the contradiction arbitrarily.
 
+FrameVelocityLimit
+""""""""""""""""""
+
+The Cartesian counterpart of ``VelocityLimit``: bounds the spatial velocity (twist) of a frame, such as a tool frame, instead of the joint velocities.
+This is a common safety requirement for collaborative arms and teleoperation, where the speed of the tool matters more than the speed of any one joint.
+
+With :math:`J` the frame Jacobian of the joint group, expressed in world-aligned axes at the frame origin (Pinocchio's ``LOCAL_WORLD_ALIGNED``), the twist over one step is :math:`J \Delta q / \Delta t`, so:
+
+.. math::
+
+   -\Delta t \cdot v_{\max} \leq J \Delta q \leq \Delta t \cdot v_{\max}
+
+with one row per twist component :math:`[v_x, v_y, v_z, \omega_x, \omega_y, \omega_z]`.
+The bound is per axis, so the speed along a diagonal can reach :math:`\sqrt{3}` times the per-axis value.
+An infinite entry leaves that axis free, e.g., to limit only the linear speed of the tool.
+
+An optional ``base_frame`` measures the twist relative to another frame instead of the universe frame, e.g., the tool relative to a mobile base.
+:math:`J` is then the relative frame Jacobian (as used by ``FrameTask`` with a base frame), rotated into the base frame's axes, so :math:`v_{\max}` is given along the base frame's axes and motion that carries the frame and the base together is not limited.
+
+Cartesian and joint limits combine: each step satisfies all of them, so the tool moves no faster than its Cartesian limit and no joint moves faster than its own limit.
+``roboplan_examples/python/example_oink.py`` shows this with ``--max-tool-linear-speed``.
+
 RelativePoseConstraint
 """"""""""""""""""""""
 
@@ -599,7 +621,7 @@ Usage Example
    from roboplan.optimal_ik import (
        AccelerationLimit,
        ConfigurationTask, ConfigurationTaskOptions,
-       FrameTask, FrameTaskOptions,
+       FrameTask, FrameTaskOptions, FrameVelocityLimit,
        Oink, PositionLimit, VelocityLimit,
        PositionBarrier, SelfCollisionBarrier, SelfCollisionBarrierOptions,
    )
@@ -642,6 +664,9 @@ Usage Example
        # Optional: bound joint acceleration. Call accel_limit.setLastVelocity(delta_q / dt)
        # at the top of every control step (before solveIk) so the bound tracks the last velocity.
        AccelerationLimit(oink, dt, a_max=np.full(nv, 5.0)),
+       # Optional: bound the tool's linear speed to 0.25 m/s per axis, leaving rotation free.
+       FrameVelocityLimit(oink, scene, "tool0", dt,
+                          v_max=np.array([0.25, 0.25, 0.25, np.inf, np.inf, np.inf])),
    ]
 
    # Barriers (smooth safety).

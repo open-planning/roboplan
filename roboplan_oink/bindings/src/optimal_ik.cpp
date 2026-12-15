@@ -11,6 +11,7 @@
 #include <roboplan_oink/barriers/position_barrier.hpp>
 #include <roboplan_oink/barriers/self_collision_barrier.hpp>
 #include <roboplan_oink/constraints/acceleration_limit.hpp>
+#include <roboplan_oink/constraints/frame_velocity_limit.hpp>
 #include <roboplan_oink/constraints/position_limit.hpp>
 #include <roboplan_oink/constraints/relative_pose.hpp>
 #include <roboplan_oink/constraints/velocity_limit.hpp>
@@ -170,6 +171,33 @@ void init_optimal_ik(nanobind::module_& m) {
               "Displacement applied on the previous step.")
       .def_rw("delta_q_target", &AccelerationLimit::delta_q_target,
               "Remaining displacement to the task target, or None to disable target braking.");
+
+  nanobind::class_<FrameVelocityLimit, Constraints>(
+      m, "FrameVelocityLimit",
+      "Constraint to enforce Cartesian velocity limits on a frame (e.g., a tool frame).\n"
+      "Bounds each component of the frame's twist [vx, vy, vz, wx, wy, wz] through the frame\n"
+      "Jacobian: relative to the universe frame in world axes by default, or relative to an\n"
+      "optional base frame (e.g., a mobile base) in that frame's axes.")
+      .def(nanobind::init<const Oink&, const Scene&, const std::string&, double,
+                          const Eigen::Matrix<double, 6, 1>&, const std::string&>(),
+           "oink"_a, "scene"_a, "frame_name"_a, "dt"_a, "v_max"_a, "base_frame"_a = "",
+           "Create a frame velocity limit.\n\n"
+           "Args:\n"
+           "    oink: The Oink solver this constraint will be used with.\n"
+           "    scene: The scene used to resolve the frame IDs.\n"
+           "    frame_name: Name of the constrained frame.\n"
+           "    dt: Control timestep (seconds).\n"
+           "    v_max: Maximum twist [vx, vy, vz, wx, wy, wz] (m/s and rad/s), along the base\n"
+           "        frame's axes (world axes by default). Use infinity to leave an axis\n"
+           "        unconstrained.\n"
+           "    base_frame: Optional frame the twist is measured against. If empty, the\n"
+           "        universe (world) frame.")
+      .def_ro("frame_name", &FrameVelocityLimit::frame_name, "Constrained frame name.")
+      .def_ro("base_frame", &FrameVelocityLimit::base_frame,
+              "Base frame name, or empty for the universe frame.")
+      .def_rw("dt", &FrameVelocityLimit::dt, "Control timestep (seconds).")
+      .def_rw("v_max", &FrameVelocityLimit::v_max,
+              "Maximum twist [vx, vy, vz, wx, wy, wz], along the base frame's (or world) axes.");
 
   nanobind::class_<RelativePoseConstraint, Constraints>(
       m, "RelativePoseConstraint",
