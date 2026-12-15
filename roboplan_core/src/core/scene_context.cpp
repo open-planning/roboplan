@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -14,7 +15,6 @@
 #include <pinocchio/algorithm/geometry.hpp>
 #include <pinocchio/algorithm/jacobian.hpp>
 #include <pinocchio/algorithm/joint-configuration.hpp>
-#include <pinocchio/collision/broadphase.hpp>
 #include <pinocchio/collision/collision.hpp>
 #include <pinocchio/collision/distance.hpp>
 
@@ -38,18 +38,14 @@ SceneContext::SceneContext(const Scene& scene)
   std::random_device rd;
   rng_gen_ = std::mt19937(rd());
 
-  // Bind a fresh broadphase manager to this context's own geometry data, then seed the geometry
-  // world placements (at the neutral configuration) before the first AABB-tree build so coal does
-  // not see degenerate bounding volumes. compute_local_aabb is false here on purpose.
-  // Local AABBs live on the coal geometries, which are shared with the Scene and other contexts.
-  manager_.emplace(&model_, &collision_model_, &geom_data_);
-  pinocchio::updateGeometryPlacements(model_, data_, collision_model_, geom_data_,
-                                      pinocchio::neutral(model_));
-  manager_->update(/*compute_local_aabb=*/false);
+  // Local AABBs live on the coal geometries, which are shared with the Scene and other contexts,
+  // so compute_local_aabb is false here on purpose.
   aabb_objects_.reserve(collision_model_.geometryObjects.size());
   for (const auto& geom_obj : collision_model_.geometryObjects) {
     aabb_objects_.emplace_back(geom_obj.geometry, /*compute_local_aabb=*/false);
   }
+  collision_pair_order_.resize(collision_model_.collisionPairs.size());
+  std::iota(collision_pair_order_.begin(), collision_pair_order_.end(), 0);
   joint_jacobian_1_ = Eigen::MatrixXd::Zero(6, model_.nv);
   joint_jacobian_2_ = Eigen::MatrixXd::Zero(6, model_.nv);
 }
@@ -73,7 +69,26 @@ void SceneContext::checkGeometryCurrent(const char* what) const {
 bool SceneContext::hasCollisions(const Eigen::VectorXd& q, const bool debug) const {
   checkGeometryCurrent("hasCollisions");
   if (!debug) {
-    return pinocchio::computeCollisions(model_, data_, *manager_, q, /*stopAtFirstCollision=*/true);
+    // A flat loop over the pairs, culled by world AABB overlap. With relatively few geometries in a
+    // robot scene, this beats maintaining an AABB tree using Pinocchio's broadphase manager.
+    updateWorldAABBs(q);
+    const auto& pairs = collision_model_.collisionPairs;
+    const auto& geoms = collision_model_.geometryObjects;
+    for (auto it = collision_pair_order_.begin(); it != collision_pair_order_.end(); ++it) {
+      const auto k = *it;
+      const auto& pair = pairs[k];
+      if (!geom_data_.activeCollisionPairs[k] || geoms[pair.first].disableCollision ||
+          geoms[pair.second].disableCollision ||
+          !aabb_objects_[pair.first].getAABB().overlap(aabb_objects_[pair.second].getAABB())) {
+        continue;
+      }
+      if (pinocchio::computeCollision(collision_model_, geom_data_, k)) {
+        // The pair that just collided is the likeliest to collide next, so check it first.
+        std::rotate(collision_pair_order_.begin(), it, it + 1);
+        return true;
+      }
+    }
+    return false;
   }
   const auto pairs = getCollidingPairs(q);
   for (const auto& pair : pairs) {
@@ -109,6 +124,15 @@ SceneContext::getCollidingPairs(const Eigen::VectorXd& q) const {
   return {pairs.begin(), pairs.end()};
 }
 
+void SceneContext::updateWorldAABBs(const Eigen::VectorXd& q) const {
+  pinocchio::updateGeometryPlacements(model_, data_, collision_model_, geom_data_, q);
+  for (std::size_t i = 0; i < aabb_objects_.size(); ++i) {
+    const auto& world_T_geom = geom_data_.oMg[i];
+    aabb_objects_[i].setTransform(world_T_geom.rotation(), world_T_geom.translation());
+    aabb_objects_[i].computeAABB();
+  }
+}
+
 void SceneContext::computeDistances(const Eigen::VectorXd& q,
                                     std::optional<double> broadphase_margin) const {
   checkGeometryCurrent("computeDistances");
@@ -120,13 +144,7 @@ void SceneContext::computeDistances(const Eigen::VectorXd& q,
   }
   const double margin = *broadphase_margin;
 
-  // Refresh joint + geometry placements on our own scratch, then update each geometry's world AABB.
-  pinocchio::updateGeometryPlacements(model_, data_, collision_model_, geom_data_, q);
-  for (std::size_t i = 0; i < aabb_objects_.size(); ++i) {
-    const auto& world_T_geom = geom_data_.oMg[i];
-    aabb_objects_[i].setTransform(world_T_geom.rotation(), world_T_geom.translation());
-    aabb_objects_[i].computeAABB();
-  }
+  updateWorldAABBs(q);
 
   // For each active pair, use the AABB gap (a lower bound on the true distance) to decide whether
   // the exact narrow-phase distance is worth computing.
