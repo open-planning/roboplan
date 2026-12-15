@@ -381,13 +381,13 @@ bool RRT::growTree(KdTree& kd_tree, std::vector<Node>& nodes, const Eigen::Vecto
       }
     }
 
-    // If the extended node cannot be connected to the tree then throw it away and return. The new
-    // endpoint `q_extend` must be validated; `q_current` is always an existing (known collision-
-    // free) tree node, so checking the endpoints only re-checks that known-free configuration.
-    if (hasCollisionsAlongPath(*scene_, context, q_current, q_extend,
+    // If the extended node cannot be connected to the tree then throw it away and return. Only
+    // the new endpoint `q_extend` needs validating; `q_current` is a known collision-free node.
+    if (context.hasCollisions(q_extend) ||
+        hasCollisionsAlongPath(*scene_, context, q_current, q_extend,
                                options_.collision_check_step_size,
                                options_.collision_check_use_bisection,
-                               /*check_endpoints*/ true)) {
+                               /*check_endpoints*/ false)) {
       break;
     }
 

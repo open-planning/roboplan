@@ -7,22 +7,21 @@
 #include <vector>
 
 #include <Eigen/Dense>
-#include <pinocchio/collision/broadphase-manager.hpp>
 #include <pinocchio/multibody/data.hpp>
 #include <pinocchio/multibody/geometry.hpp>
 #include <pinocchio/multibody/model.hpp>
 
-#include <coal/broadphase/broadphase_dynamic_AABB_tree.h>
+#include <coal/collision_object.h>
 
 namespace roboplan {
 
 class Scene;
 
-/// @brief Per-consumer scratch space for scene queries: Pinocchio data, geometry data, the
-/// broadphase tree, a random number generator, and a current configuration.
+/// @brief Per-consumer scratch space for scene queries: Pinocchio data, geometry data, world
+/// AABBs, a random number generator, and a current configuration.
 ///
 /// @details A Scene's query methods mutate shared scratch (joint and frame placements, geometry
-/// world transforms, the broadphase AABB tree) and shared bookkeeping (its RNG and current joint
+/// world transforms, the broadphase AABBs) and shared bookkeeping (its RNG and current joint
 /// positions), so a single Scene cannot answer those queries from multiple threads concurrently.
 /// A SceneContext owns its own copy of all of that over the Scene's immutable model and geometry
 /// model (shared by reference). Give each thread its own context and none of them interact.
@@ -39,9 +38,8 @@ public:
   /// RNG is seeded pseudorandomly; use setJointPositions() and setRngSeed() to pin either.
   explicit SceneContext(const Scene& scene);
 
-  // Non-copyable and non-movable: the broadphase manager caches a raw pointer to `geom_data_`,
-  // so the object's address must remain stable for its whole lifetime. Hold one behind a pointer
-  // (e.g., std::unique_ptr) if it needs to be relocated or rebuilt.
+  // Non-copyable and non-movable. Hold one behind a pointer (e.g., std::unique_ptr) if it needs to
+  // be relocated or rebuilt.
   SceneContext(const SceneContext&) = delete;
   SceneContext& operator=(const SceneContext&) = delete;
   SceneContext(SceneContext&&) = delete;
@@ -173,24 +171,26 @@ public:
   bool isGeometryCurrent() const;
 
 private:
-  using BroadPhaseManager = pinocchio::BroadPhaseManagerTpl<coal::DynamicAABBTreeCollisionManager>;
-
   /// @brief Throws if the Scene's geometry changed since this context was built.
   /// @details Called at the top of every collision query. Without it, a context built before an
   /// addGeometry() would index its old, smaller distanceResults with the new pair count.
   void checkGeometryCurrent(const char* what) const;
+
+  /// @brief Refreshes geometry placements at `q`, then each geometry's world AABB.
+  void updateWorldAABBs(const Eigen::VectorXd& q) const;
 
   const Scene& scene_;                               ///< Borrowed; owned by the caller.
   const pinocchio::Model& model_;                    ///< Borrowed; immutable; owned by the Scene.
   const pinocchio::GeometryModel& collision_model_;  ///< Borrowed; immutable; owned by the Scene.
   mutable pinocchio::Data data_;                     ///< Owned scratch for forward kinematics.
   mutable pinocchio::GeometryData geom_data_;        ///< Owned scratch for geometry placements.
-  mutable std::optional<BroadPhaseManager>
-      manager_;  ///< Owned; bound to this context's geom_data_.
 
   /// @brief One coal collision object per geometry object, parallel to collision_model_'s
-  /// geometryObjects, reused by computeDistances() to refresh world AABBs for broadphase culling.
+  /// geometryObjects, holding the world AABBs used for broadphase culling.
   mutable std::vector<coal::CollisionObject> aabb_objects_;
+
+  /// @brief Collision pair indices in the order hasCollisions() checks them.
+  mutable std::vector<std::size_t> collision_pair_order_;
 
   /// @brief Joint Jacobian scratch for computeDistanceJacobian().
   mutable Eigen::MatrixXd joint_jacobian_1_;
