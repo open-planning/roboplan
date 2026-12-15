@@ -96,6 +96,103 @@ TEST_F(RoboPlanSceneContextTest, ContextAgreesWithScene) {
   }
 }
 
+TEST(SceneContextTest, ClearanceAcrossDisjointBounds) {
+  Scene scene("clearance",
+              loadUrdfSceneDescriptionFromXml(R"(<robot name="test"><link name="base"/></robot>)"));
+  Eigen::Matrix4d pose = Eigen::Matrix4d::Identity();
+  const auto color = Eigen::Vector4d::Ones();
+  ASSERT_TRUE(scene.addSphereGeometry("tip", "universe", Sphere(0.05), pose, color).has_value());
+  pose(0, 3) = 0.105;  // A 5 mm gap between the spheres and between their AABBs.
+  ASSERT_TRUE(scene.addSphereGeometry("part", "universe", Sphere(0.05), pose, color).has_value());
+
+  SceneContext context(scene);
+  const auto& q = scene.getCurrentJointPositions();
+  for (const auto margin : {0.0, 0.01, 0.001}) {
+    // A direct change to Pinocchio's request must also reach the broadphase.
+    context.getCollisionData().collisionRequests.at(0).security_margin = margin;
+    EXPECT_EQ(context.hasCollisions(q), margin > 0.005);
+    EXPECT_EQ(context.hasCollisions(q), !context.getCollidingPairs(q).empty());
+    context.computeDistances(q);
+    EXPECT_NEAR(context.getCollisionData().distanceResults.at(0).min_distance, 0.005, 1e-9);
+  }
+
+  // At the threshold, rounding the two AABB endpoints can put the gap just above the margin.
+  for (const double margin : {0.0, 0.005}) {
+    ASSERT_TRUE(context.setCollisionMargins(margin).has_value());
+    pose(0, 3) = -0.549;
+    ASSERT_TRUE(scene.updateGeometryPlacement("tip", "universe", pose).has_value());
+    pose(0, 3) += 0.1 + margin;
+    ASSERT_TRUE(scene.updateGeometryPlacement("part", "universe", pose).has_value());
+    EXPECT_EQ(context.hasCollisions(q), !context.getCollidingPairs(q).empty());
+  }
+
+  // Overlapping boxes do not imply that the spheres are close enough.
+  pose(0, 3) = 0.0;
+  ASSERT_TRUE(scene.updateGeometryPlacement("tip", "universe", pose).has_value());
+  pose(0, 3) = 0.08;
+  pose(1, 3) = 0.08;
+  ASSERT_TRUE(scene.updateGeometryPlacement("part", "universe", pose).has_value());
+  ASSERT_TRUE(context.setCollisionMargins(0.01).has_value());
+  EXPECT_FALSE(context.hasCollisions(q));
+  EXPECT_TRUE(context.getCollidingPairs(q).empty());
+}
+
+TEST(SceneContextTest, JointOnlyGeometryAndInactivePairs) {
+  auto description =
+      loadUrdfSceneDescriptionFromXml(R"(<robot name="test"><link name="base"/></robot>)");
+  description.collision_model.addGeometryObject(
+      pinocchio::GeometryObject("tip", 0, pinocchio::SE3::Identity(), Sphere(0.05).geom_ptr));
+  Scene scene("clearance", description);
+  Eigen::Matrix4d pose = Eigen::Matrix4d::Identity();
+  pose(0, 3) = 0.105;
+  ASSERT_TRUE(
+      scene.addSphereGeometry("part", "universe", Sphere(0.05), pose, Eigen::Vector4d::Ones())
+          .has_value());
+  SceneContext context(scene);
+  const auto& q = scene.getCurrentJointPositions();
+  ASSERT_TRUE(context.setCollisionMargins(0.0, {{"tip", 0.01}}).has_value());
+  const auto pairs = context.getCollidingPairs(q);
+  ASSERT_EQ(pairs.size(), 1u);
+  EXPECT_EQ(pairs.front().first, "part");
+  EXPECT_EQ(pairs.front().second, "tip");
+  context.getCollisionData().deactivateCollisionPair(0);
+  EXPECT_FALSE(context.hasCollisions(q));
+  EXPECT_TRUE(context.getCollidingPairs(q).empty());
+}
+
+TEST(SceneContextTest, BodyMarginsSurvivePairAndGeometryChanges) {
+  Scene scene("clearance", loadUrdfSceneDescriptionFromXml(R"(
+    <robot name="test">
+      <link name="base">
+        <collision><geometry><sphere radius="0.05"/></geometry></collision>
+        <collision><origin xyz="1 0 0"/><geometry><sphere radius="0.05"/></geometry></collision>
+      </link>
+    </robot>)"));
+  const auto add = [&](const std::string& name, double x) {
+    Eigen::Matrix4d pose = Eigen::Matrix4d::Identity();
+    pose(0, 3) = x;
+    return scene.addSphereGeometry(name, "universe", Sphere(0.05), pose, Eigen::Vector4d::Ones());
+  };
+  const auto& q = scene.getCurrentJointPositions();
+  ASSERT_TRUE(add("left", 0.105).has_value());
+  ASSERT_TRUE(add("right", 1.105).has_value());
+  ASSERT_TRUE(scene.setCollisionMargins(0.0, {{"base", 0.01}}).has_value());
+  EXPECT_EQ(scene.getCollidingPairs(q).size(), 2u);
+
+  ASSERT_TRUE(scene.setCollisionMargins(0.0, {{"right", 0.01}}).has_value());
+  SceneContext context(scene);
+  ASSERT_TRUE(scene.removeGeometry("left").has_value());
+  EXPECT_THROW((void)context.setCollisionMargins(0.0), std::runtime_error);
+  EXPECT_TRUE(scene.hasCollisions(q));
+  ASSERT_TRUE(scene.setCollisions("base", "right", false).has_value());
+  EXPECT_FALSE(scene.hasCollisions(q));
+  ASSERT_TRUE(scene.setCollisions("base", "right", true).has_value());
+  EXPECT_TRUE(scene.clone()->hasCollisions(q));
+  ASSERT_TRUE(scene.removeGeometry("right").has_value());
+  ASSERT_TRUE(add("right", 1.105).has_value());
+  EXPECT_FALSE(scene.hasCollisions(q));
+}
+
 TEST_F(RoboPlanSceneContextTest, DebugCollisionsAgreeWithScene) {
   // The debug path takes the naive all-pairs backend rather than the broadphase tree, so it must
   // still agree with the fast path it replaces -- on the context and against the scene.
