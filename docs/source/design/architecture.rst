@@ -153,7 +153,7 @@ Following the design of Pinocchio, the ``Scene`` itself splits into:
 
 Only the first half is safe to share, so algorithms can snapshot a private ``SceneContext`` from the ``Scene`` and run every scratch-writing query (e.g., collision checks, forward kinematics, frame Jacobians, random sampling) against that.
 Give each thread its own ``SceneContext`` and any number of algorithms can work against one shared ``Scene`` concurrently; the Python bindings release the GIL for the long-running entry points, so this holds from Python too.
-A context also takes advantage of Pinocchio's broadphase manager for faster collision checking.
+A context checks world-space bounding boxes before asking Pinocchio to test the geometry of each candidate pair.
 
 A ``SceneContext`` carries the configuration an algorithm is working at, which is what keeps that configuration from travelling between subsystems through the shared ``Scene``.
 ``Scene::setJointPositions`` and ``Scene::getCurrentJointPositions`` remain for interactive and scripting use; library code reads the current positions at most once, on entry to a call, to seed a context.
@@ -161,6 +161,26 @@ A ``SceneContext`` carries the configuration an algorithm is working at, which i
 A context borrows the scene's collision geometry and sizes its own scratch from it when built.
 Adding or removing geometry, or changing collision pairs, leaves that scratch stale: the collision queries report the mismatch rather than answering against geometry they were not sized for, while kinematics and sampling are unaffected.
 Algorithms can build a context per call to pick up the change automatically, or hold one for their lifetime and refresh it as needed.
+
+Both a scene and a context can require clearance between collision bodies.
+For example, a planner can check for 1 cm of clearance while a separate grasp check requires only 2 mm around a part.
+
+.. code-block:: python
+
+    scene.setCollisionMargins(0.01)
+    grasp = SceneContext(scene)
+    grasp.setCollisionMargins(0.01, {"part": 0.002})
+    pairs = grasp.getCollidingPairs(q)
+
+Margins start at zero and must be finite, nonnegative distances in meters.
+Coal counts a pair as colliding when the separation is at or below its margin.
+An override applies to every enabled pair involving the named robot link or object.
+Use the geometry name for objects added to the scene, MJCF world geometry and geometry without a parent frame.
+If both bodies have overrides, the larger one applies.
+Each call replaces the previous settings, so ``scene.setCollisionMargins(0.0)`` clears them.
+New contexts inherit the scene's margins at construction. Existing contexts keep their own settings.
+Margins affect collision checks only. Distance queries still report the geometric distance.
+Positive margins can make checks between detailed triangle meshes expensive.
 
 The core package also provides post-processing utilities that operate on paths, such as :doc:`path shortcutting </concepts/path_shortcutting>` and uniform resampling.
 

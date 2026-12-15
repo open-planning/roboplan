@@ -497,12 +497,17 @@ class Scene:
         Generates random collision-free positions, randomizing only the specified joints and taking all others from the reference configuration.
         """
 
+    def setCollisionMargins(self, default_margin: float, overrides: Mapping[str, float] = {}) -> None:
+        """
+        Sets collision clearances in meters for the scene and future contexts. Each call replaces the current settings. An override by link or object name replaces the default. If both bodies have overrides, the larger one applies.
+        """
+
     def hasCollisions(self, q: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], debug: bool = False) -> bool:
         """Checks collisions at specified joint positions."""
 
     def getCollidingPairs(self, q: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> list[tuple[str, str]]:
         """
-        Finds every colliding body pair at specified joint positions, as (body1, body2) tuples named as setCollisions() accepts them. The two names of a pair are in sorted order and the list is sorted without duplicates.
+        Finds every colliding body pair at specified joint positions, as (body1, body2) tuples named as setCollisionMargins() accepts them. The two names of a pair are in sorted order and the list is sorted without duplicates.
         """
 
     def isValidConfiguration(self, q: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> bool:
@@ -685,7 +690,7 @@ class Scene:
 
 class SceneContext:
     """
-    Per-thread scratch for scene queries: Pinocchio data, geometry data, the broadphase tree, a random number generator, and a current configuration.
+    Per-thread scratch for scene queries: Pinocchio data, geometry data, world AABBs, a random number generator, and a current configuration.
 
     Each method is the Scene query of the same name, run against this context's private scratch; give each thread its own. Adding or removing geometry, or changing collision pairs, leaves that scratch stale and the collision queries report the mismatch, so build a new context after such a change.
     """
@@ -693,8 +698,16 @@ class SceneContext:
     def __init__(self, scene: Scene) -> None:
         """Builds a context over `scene`'s current collision geometry."""
 
+    def setCollisionMargins(self, default_margin: float, overrides: Mapping[str, float] = {}) -> None:
+        """
+        Sets collision clearances in meters for this context only. Each call replaces the current settings. An override by link or object name replaces the default. If both bodies have overrides, the larger one applies.
+        """
+
     def hasCollisions(self, q: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], debug: bool = False) -> bool:
         """Checks collisions at the given joint positions."""
+
+    def getCollidingPairs(self, q: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> list[tuple[str, str]]:
+        """Finds all colliding body pairs using this context's margins."""
 
     def computeDistances(self, q: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], broadphase_margin: float | None = None) -> None:
         """
