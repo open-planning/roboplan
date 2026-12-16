@@ -584,4 +584,78 @@ TEST(PlanarToppraTest, LimitsAndReportsPlanarVelocitiesInTheBodyFrame) {
   EXPECT_LT(max_error, 1.0e-2);
 }
 
+// The same as the planar test above, with a floating joint that turns about a tilted axis while it
+// translates.
+TEST(FloatingToppraTest, LimitsAndReportsFloatingVelocitiesInTheBodyFrame) {
+  const std::string urdf = R"(<robot name="base">
+    <link name="world"/>
+    <link name="base"/>
+    <joint name="base_joint" type="floating">
+      <parent link="world"/>
+      <child link="base"/>
+    </joint>
+    <link name="arm"/>
+    <joint name="arm_joint" type="revolute">
+      <parent link="base"/>
+      <child link="arm"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-3.14" upper="3.14" effort="1.0" velocity="0.5"/>
+    </joint>
+  </robot>)";
+  auto scene = std::make_shared<Scene>("floating_scene", loadUrdfSceneDescriptionFromXml(urdf, {}));
+  scene->importJointLimitsFromConfig(YAML::Load(R"(
+    joint_limits:
+      base_joint:
+        max_velocity: [1.0, 0.2, 1.0, 1.0, 1.0, 1.0]
+        max_acceleration: [0.5, 0.5, 0.5, 1.0, 1.0, 1.0]
+      arm_joint:
+        max_acceleration: [1.0])"));
+
+  // Floating positions are (x, y, z, qx, qy, qz, qw), followed by the arm joint.
+  const Eigen::Quaterniond rotation(
+      Eigen::AngleAxisd(2.0, Eigen::Vector3d(1.0, 1.0, 1.0).normalized()));
+  JointPath path;
+  path.joint_names = {"base_joint", "arm_joint"};
+  path.positions = {Eigen::Vector<double, 8>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0),
+                    Eigen::Vector<double, 8>(2.0, 0.0, 0.5, rotation.x(), rotation.y(),
+                                             rotation.z(), rotation.w(), 1.0)};
+
+  auto toppra = PathParameterizerTOPPRA(scene, "");
+  const auto result = toppra.generate(path, {0.01, SplineFittingMode::Cubic});
+  ASSERT_TRUE(result.has_value()) << result.error();
+  EXPECT_NEAR(scene->configurationDistance(result->positions.back(), path.positions.back()), 0.0,
+              1.0e-6);
+
+  const Eigen::VectorXd vel_limit = scene->getVelocityLimitVectors("").value().second.cwiseAbs();
+  const Eigen::VectorXd accel_limit =
+      scene->getAccelerationLimitVectors("").value().second.cwiseAbs();
+  EXPECT_LT(peakRatio(result->velocities, vel_limit), 1.02);
+  EXPECT_LT(peakRatio(result->accelerations, accel_limit), 1.02);
+
+  double max_velocity_error = 0.0;
+  std::vector<double> acceleration_errors;
+  for (size_t i = 0; i + 1 < result->times.size(); ++i) {
+    const double dt = result->times.at(i + 1) - result->times.at(i);
+    if (dt < 1.0e-6) {
+      continue;
+    }
+    const Eigen::VectorXd finite_difference =
+        scene->difference(result->positions.at(i), result->positions.at(i + 1)) / dt;
+    const Eigen::VectorXd midpoint =
+        0.5 * (result->velocities.at(i) + result->velocities.at(i + 1));
+    max_velocity_error =
+        std::max(max_velocity_error, (finite_difference - midpoint).cwiseAbs().maxCoeff());
+    const Eigen::VectorXd acceleration =
+        (result->velocities.at(i + 1) - result->velocities.at(i)) / dt;
+    const Eigen::VectorXd acceleration_midpoint =
+        0.5 * (result->accelerations.at(i) + result->accelerations.at(i + 1));
+    acceleration_errors.push_back((acceleration - acceleration_midpoint).cwiseAbs().maxCoeff());
+  }
+  EXPECT_LT(max_velocity_error, 1.0e-2);
+
+  // The acceleration jumps where the profile switches limits, so look past those few samples.
+  std::sort(acceleration_errors.begin(), acceleration_errors.end());
+  EXPECT_LT(acceleration_errors.at(acceleration_errors.size() * 9 / 10), 1.0e-2);
+}
+
 }  // namespace roboplan

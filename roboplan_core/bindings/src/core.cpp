@@ -211,12 +211,14 @@ void init_core_scene(nanobind::module_& m) {
         "path"_a);
   m.def("loadUrdfSceneDescriptionFromXml", &loadUrdfSceneDescriptionFromXml,
         "Builds a PinocchioSceneDescription from URDF XML. `package_paths` resolve `package://` "
-        "mesh paths.",
-        "urdf_xml"_a, "package_paths"_a = std::vector<std::filesystem::path>());
+        "mesh paths. A FLOATING or PLANAR `root_joint` joins the model to the world.",
+        "urdf_xml"_a, "package_paths"_a = std::vector<std::filesystem::path>(),
+        "root_joint"_a = nanobind::none());
   m.def("loadUrdfSceneDescription", &loadUrdfSceneDescription,
         "Loads a URDF file into a PinocchioSceneDescription. `package_paths` resolve "
-        "`package://` mesh paths.",
-        "urdf_path"_a, "package_paths"_a = std::vector<std::filesystem::path>());
+        "`package://` mesh paths. A FLOATING or PLANAR `root_joint` joins the model to the world.",
+        "urdf_path"_a, "package_paths"_a = std::vector<std::filesystem::path>(),
+        "root_joint"_a = nanobind::none());
   m.def("loadMjcfModel", &loadMjcfModel, "Loads an MJCF file into a PinocchioSceneDescription.",
         "mjcf_path"_a);
 
@@ -552,6 +554,15 @@ void init_core_constraints(nanobind::module_& m) {
       .def_prop_ro("orientation_tolerance", &PoseConstraint::getOrientationTolerance,
                    "The orientation residual norm, in radians, below which the constraint is "
                    "satisfied.");
+
+  nanobind::class_<CenterOfMassConstraint, Constraint>(
+      m, "CenterOfMassConstraint",
+      "Constrains the robot's center of mass to an axis-aligned box in the world frame.")
+      .def(nanobind::init<const std::shared_ptr<Scene>, const std::string&, const Eigen::Vector3d&,
+                          const Eigen::Vector3d&, double>(),
+           "scene"_a, "group_name"_a, "lower_bounds"_a, "upper_bounds"_a, "tolerance"_a = 1.0e-3)
+      .def("computeCenterOfMass", &CenterOfMassConstraint::computeCenterOfMass,
+           "Computes the world-frame center of mass at a configuration.", "q"_a);
 
   nanobind::class_<ConstraintProjectorOptions>(m, "ConstraintProjectorOptions",
                                                "Options struct for constraint projection.")

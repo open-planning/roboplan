@@ -443,14 +443,14 @@ class YamlNode:
 def loadJointLimitsConfig(path: str | os.PathLike) -> YamlNode:
     """Loads a joint-limits config from disk."""
 
-def loadUrdfSceneDescriptionFromXml(urdf_xml: str, package_paths: Sequence[str | os.PathLike] = []) -> PinocchioSceneDescription:
+def loadUrdfSceneDescriptionFromXml(urdf_xml: str, package_paths: Sequence[str | os.PathLike] = [], root_joint: JointType | None = None) -> PinocchioSceneDescription:
     """
-    Builds a PinocchioSceneDescription from URDF XML. `package_paths` resolve `package://` mesh paths.
+    Builds a PinocchioSceneDescription from URDF XML. `package_paths` resolve `package://` mesh paths. A FLOATING or PLANAR `root_joint` joins the model to the world.
     """
 
-def loadUrdfSceneDescription(urdf_path: str | os.PathLike, package_paths: Sequence[str | os.PathLike] = []) -> PinocchioSceneDescription:
+def loadUrdfSceneDescription(urdf_path: str | os.PathLike, package_paths: Sequence[str | os.PathLike] = [], root_joint: JointType | None = None) -> PinocchioSceneDescription:
     """
-    Loads a URDF file into a PinocchioSceneDescription. `package_paths` resolve `package://` mesh paths.
+    Loads a URDF file into a PinocchioSceneDescription. `package_paths` resolve `package://` mesh paths. A FLOATING or PLANAR `root_joint` joins the model to the world.
     """
 
 def loadMjcfModel(mjcf_path: str | os.PathLike) -> PinocchioSceneDescription:
@@ -816,6 +816,16 @@ class PoseConstraint(Constraint):
         """
         The orientation residual norm, in radians, below which the constraint is satisfied.
         """
+
+class CenterOfMassConstraint(Constraint):
+    """
+    Constrains the robot's center of mass to an axis-aligned box in the world frame.
+    """
+
+    def __init__(self, scene: Scene, group_name: str, lower_bounds: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')], upper_bounds: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')], tolerance: float = 0.001) -> None: ...
+
+    def computeCenterOfMass(self, q: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')]:
+        """Computes the world-frame center of mass at a configuration."""
 
 class ConstraintProjectorOptions:
     """Options struct for constraint projection."""
