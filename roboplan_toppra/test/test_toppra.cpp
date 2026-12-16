@@ -417,8 +417,8 @@ TEST_F(RoboPlanToppraTest, LinearBlendIsFastAndRespectsLimitsOnSharpCorner) {
   EXPECT_LT(peakRatio(blend->accelerations, accel_limit), 1.2);
   EXPECT_LT(peakRatio(blend->velocities, vel_limit), 1.05);
 
-  // And it finishes substantially faster than the curvature-sensitive cubic spline.
-  EXPECT_LT(blend->times.back(), cubic->times.back());
+  // And it finishes about as fast as the cubic spline.
+  EXPECT_LT(blend->times.back(), 1.05 * cubic->times.back());
 }
 
 // Geometry: three collinear waypoints reduce to a single straight line (zero curvature).
@@ -584,6 +584,26 @@ TEST(PlanarToppraTest, LimitsAndReportsPlanarVelocitiesInTheBodyFrame) {
   EXPECT_LT(max_error, 1.0e-2);
 }
 
+// Waypoints that are close together must not slow the trajectory down.
+TEST_F(RoboPlanToppraTest, CloselySpacedWaypoints) {
+  auto path = createTestPathLong();
+  path.positions.resize(2);
+  auto toppra = PathParameterizerTOPPRA(scene, "arm");
+  const TOPPRAOptions options{0.01, SplineFittingMode::Cubic};
+  const auto sparse = toppra.generate(path, options);
+  ASSERT_TRUE(sparse.has_value()) << sparse.error();
+
+  const Eigen::VectorXd q_start = path.positions.front();
+  const Eigen::VectorXd q_end = path.positions.back();
+  path.positions.clear();
+  for (int idx = 0; idx <= 100; ++idx) {
+    path.positions.push_back(q_start + (q_end - q_start) * idx / 100.0);
+  }
+  const auto dense = toppra.generate(path, options);
+  ASSERT_TRUE(dense.has_value()) << dense.error();
+  EXPECT_NEAR(dense->times.back(), sparse->times.back(), 0.05 * sparse->times.back());
+}
+
 TEST_F(RoboPlanToppraTest, StartVelocity) {
   const auto path = createTestPathLong();
   auto toppra = PathParameterizerTOPPRA(scene, "arm");
@@ -602,13 +622,22 @@ TEST_F(RoboPlanToppraTest, StartVelocity) {
   EXPECT_LT(peakRatio(result->velocities, vel_limit), 1.02);
   EXPECT_LT(peakRatio(result->accelerations, accel_limit), 1.02);
 
+  // Fast and across the path, which needs room to slow down before turning.
+  start_velocity = 0.6 * vel_limit.cwiseProduct(Eigen::VectorXd{{0.3, -0.5, 0.4, -1.0, 0.6, -0.8}});
+  const auto fast = toppra.generate(path, {0.01}, std::nullopt, start_velocity);
+  ASSERT_TRUE(fast.has_value()) << fast.error();
+  EXPECT_TRUE(fast->positions.back().isApprox(path.positions.back(), 1.0e-6));
+  EXPECT_TRUE(fast->velocities.front().isApprox(start_velocity, 1.0e-6));
+  EXPECT_LT(peakRatio(fast->velocities, vel_limit), 1.02);
+  EXPECT_LT(peakRatio(fast->accelerations, accel_limit), 1.02);
+
   // A zero start velocity is the same as none.
   const auto at_rest =
       toppra.generate(path, {0.01}, std::nullopt, Eigen::VectorXd(Eigen::VectorXd::Zero(6)));
   ASSERT_TRUE(at_rest.has_value()) << at_rest.error();
   EXPECT_EQ(at_rest->times.size(), toppra.generate(path, {0.01}).value().times.size());
 
-  // Too fast to follow within the acceleration limits, and the wrong size.
+  // Over the velocity limits, and the wrong size.
   EXPECT_FALSE(toppra.generate(path, {0.01}, std::nullopt, 100.0 * start_velocity).has_value());
   EXPECT_FALSE(toppra.generate(path, {0.01}, std::nullopt, Eigen::VectorXd::Ones(3)).has_value());
 }

@@ -105,17 +105,14 @@ def plan(
     seed: int,
 ) -> JointTrajectory | None:
     """Plans a trajectory leaving a state at its velocity. Runs on a clone, in its own thread."""
-    # The robot cannot turn on the spot, so the path first coasts for twice its stopping distance.
+    # The robot cannot turn on the spot, so the path first goes straight for its stopping distance.
     moving = np.linalg.norm(v_start) > 1.0e-3
     q_coast = q_start
     if moving:
         max_acceleration = (
             SPEED_SCALE * scene.getAccelerationLimitVectors(GROUP_NAME)[1]
         )
-        coast = max(
-            np.linalg.norm(v_start) * np.max(np.abs(v_start) / max_acceleration), 0.1
-        )
-        q_coast = q_start + coast * v_start / np.linalg.norm(v_start)
+        q_coast = q_start + 0.6 * v_start * np.max(np.abs(v_start) / max_acceleration)
     rrt = RRT(
         scene,
         RRTOptions(
@@ -139,14 +136,7 @@ def plan(
             ),
         ).shortcut(path)
         if moving:
-            # Evenly spaced waypoints keep the spline from swinging wide after the short coast.
-            positions = [q_start]
-            for q_a, q_b in zip([q_start, *path.positions[:-1]], path.positions):
-                num_steps = int(np.ceil(np.linalg.norm(q_b - q_a) / coast))
-                positions += [
-                    q_a + (q_b - q_a) * i / num_steps for i in range(1, num_steps + 1)
-                ]
-            path.positions = positions
+            path.positions = [q_start, *path.positions]
         options = TOPPRAOptions(
             dt=CONTROL_DT,
             mode=SplineFittingMode.Cubic,
