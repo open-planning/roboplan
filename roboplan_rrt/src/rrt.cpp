@@ -52,7 +52,9 @@ void RRT::initializeStateSpace() {
     }
     switch (joint_info.type) {
     case JointType::FLOATING:
-      throw std::runtime_error("Floating joints not yet supported by RRT.");
+      // Position and rotation vector; nearest neighbors are approximate near half turns.
+      circular_dims_.insert(circular_dims_.end(), 6, false);
+      break;
     case JointType::PLANAR:
       circular_dims_.insert(circular_dims_.end(), {false, false, true});
       break;

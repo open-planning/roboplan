@@ -75,8 +75,8 @@ public:
   PathParameterizerTOPPRA(const std::shared_ptr<Scene> scene, const std::string& group_name = "");
 
   /// @brief Time-parameterizes a joint-space path using TOPP-RA.
-  /// @details Planar joint velocities and accelerations are limited and reported in the joint's
-  /// body frame.
+  /// @details Planar and floating joint velocities and accelerations are limited and reported in
+  /// the joint's body frame.
   /// @param path The path to time parameterize.
   /// @param options Options controlling the time parameterization. Refer to TOPPRAOptions.
   /// @param q_reference The full joint positions of the joints outside the group, used to
@@ -147,6 +147,9 @@ private:
   /// SE(2)-aware interpolation so the spline knots track the actual Lie-group motion of the
   /// planar joint(s), and their velocities are limited and reported in their body frames.
   std::vector<size_t> planar_q_indices_;
+
+  /// @brief The collapsed position index of each floating joint.
+  std::vector<size_t> floating_q_indices_;
 };
 
 }  // namespace roboplan

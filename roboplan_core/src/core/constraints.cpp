@@ -2,6 +2,7 @@
 #include <stdexcept>
 #include <string>
 
+#include <pinocchio/algorithm/center-of-mass.hpp>
 #include <pinocchio/math/rpy.hpp>
 
 #include <roboplan/core/constraints.hpp>
@@ -161,6 +162,51 @@ void PoseConstraint::updateKinematics(const Eigen::VectorXd& q, bool with_jacobi
   displacement_jacobian_.bottomRows<3>().noalias() =
       pinocchio::rpy::computeRpyJacobianInverse(displacement_.tail<3>(), pinocchio::WORLD) *
       (region_rotation.transpose() * group_jacobian.bottomRows<3>());
+}
+
+CenterOfMassConstraint::CenterOfMassConstraint(const std::shared_ptr<Scene> scene,
+                                               const std::string& group_name,
+                                               const Eigen::Vector3d& lower_bounds,
+                                               const Eigen::Vector3d& upper_bounds,
+                                               double tolerance)
+    : scene_{scene}, group_name_{group_name}, lower_bounds_{lower_bounds},
+      upper_bounds_{upper_bounds}, tolerance_{tolerance}, data_{scene->getModel()} {
+  const auto maybe_joint_group_info = scene_->getJointGroupInfo(group_name);
+  if (!maybe_joint_group_info) {
+    throw std::runtime_error("Could not initialize center of mass constraint: " +
+                             maybe_joint_group_info.error());
+  }
+  v_indices_ = maybe_joint_group_info->v_indices;
+  if ((lower_bounds_.array() > upper_bounds_.array()).any()) {
+    throw std::runtime_error("Could not initialize center of mass constraint: every lower bound "
+                             "must be at most its upper bound.");
+  }
+  if (tolerance_ <= 0.0) {
+    throw std::runtime_error(
+        "Could not initialize center of mass constraint: tolerance must be positive.");
+  }
+}
+
+Eigen::Vector3d CenterOfMassConstraint::computeCenterOfMass(const Eigen::VectorXd& q) {
+  return pinocchio::centerOfMass(scene_->getModel(), data_, q);
+}
+
+Eigen::VectorXd CenterOfMassConstraint::computeError(const Eigen::VectorXd& q) {
+  const Eigen::Vector3d com = computeCenterOfMass(q);
+  return com - com.cwiseMax(lower_bounds_).cwiseMin(upper_bounds_);
+}
+
+void CenterOfMassConstraint::computeErrorAndJacobian(const Eigen::VectorXd& q,
+                                                     Eigen::Ref<Eigen::VectorXd> error,
+                                                     Eigen::Ref<Eigen::MatrixXd> jacobian) {
+  const auto& com_jacobian = pinocchio::jacobianCenterOfMass(scene_->getModel(), data_, q);
+  error = data_.com[0] - data_.com[0].cwiseMax(lower_bounds_).cwiseMin(upper_bounds_);
+  jacobian = com_jacobian(Eigen::placeholders::all, v_indices_);
+}
+
+bool CenterOfMassConstraint::satisfiesResidual(const Eigen::Ref<const Eigen::VectorXd>& error,
+                                               double tolerance_scale) const {
+  return error.norm() <= tolerance_scale * tolerance_;
 }
 
 ConstraintProjector::ConstraintProjector(

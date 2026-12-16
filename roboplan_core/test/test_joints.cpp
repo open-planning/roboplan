@@ -314,6 +314,31 @@ TEST(RoboPlanFloatingJointTest, ValidateFloatingBaseConfiguration) {
   q_bad_revolute(7) = 2.0;
   EXPECT_FALSE(scene.isValidConfiguration(q_bad_revolute));
   EXPECT_FALSE(scene.validateReferencePositions(q_bad_revolute).has_value());
+
+  // Clamping renormalizes the quaternion and clamps the rest.
+  Eigen::VectorXd q_bad = q_bad_quat;
+  q_bad(7) = 2.0;
+  const auto q_clamped = scene.clampToValidConfiguration(q_bad);
+  EXPECT_TRUE(scene.isValidConfiguration(q_clamped));
+  EXPECT_TRUE(q_clamped.head<3>().isApprox(q.head<3>()));
+  EXPECT_DOUBLE_EQ(q_clamped(7), 1.0);
+
+  // Random positions are valid, and their rotations differ.
+  scene.setRngSeed(1234);
+  const auto q_random = scene.randomPositions();
+  EXPECT_TRUE(scene.isValidConfiguration(q_random));
+  EXPECT_FALSE(q_random.segment<4>(3).isApprox(scene.randomPositions().segment<4>(3)));
+
+  // The quaternion collapses to a rotation vector and back.
+  const auto info = scene.getJointGroupInfo("").value();
+  EXPECT_TRUE(info.has_continuous_dofs);
+  EXPECT_EQ(info.nq_collapsed, 7u);
+  const auto collapsed = collapseContinuousJointPositions(scene, "", q_random);
+  ASSERT_TRUE(collapsed.has_value()) << collapsed.error();
+  ASSERT_EQ(collapsed->size(), 7);
+  const auto expanded = expandContinuousJointPositions(scene, "", collapsed.value());
+  ASSERT_TRUE(expanded.has_value()) << expanded.error();
+  EXPECT_NEAR(scene.configurationDistance(q_random, expanded.value()), 0.0, 1.0e-9);
 }
 
 }  // namespace roboplan
