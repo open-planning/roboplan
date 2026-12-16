@@ -584,4 +584,33 @@ TEST(PlanarToppraTest, LimitsAndReportsPlanarVelocitiesInTheBodyFrame) {
   EXPECT_LT(max_error, 1.0e-2);
 }
 
+TEST_F(RoboPlanToppraTest, StartVelocity) {
+  const auto path = createTestPathLong();
+  auto toppra = PathParameterizerTOPPRA(scene, "arm");
+  const Eigen::VectorXd vel_limit = scene->getVelocityLimitVectors("arm").value().second.cwiseAbs();
+  const Eigen::VectorXd accel_limit =
+      scene->getAccelerationLimitVectors("arm").value().second.cwiseAbs();
+
+  // Already moving, and not toward the next waypoint.
+  Eigen::VectorXd start_velocity{{0.3, -0.2, 0.1, 0.0, 0.2, -0.1}};
+  const auto result = toppra.generate(path, {0.01}, std::nullopt, start_velocity);
+  ASSERT_TRUE(result.has_value()) << result.error();
+  EXPECT_TRUE(result->positions.front().isApprox(path.positions.front(), 1.0e-9));
+  EXPECT_TRUE(result->positions.back().isApprox(path.positions.back(), 1.0e-6));
+  EXPECT_TRUE(result->velocities.front().isApprox(start_velocity, 1.0e-6));
+  EXPECT_LT(result->velocities.back().norm(), 1.0e-6);
+  EXPECT_LT(peakRatio(result->velocities, vel_limit), 1.02);
+  EXPECT_LT(peakRatio(result->accelerations, accel_limit), 1.02);
+
+  // A zero start velocity is the same as none.
+  const auto at_rest =
+      toppra.generate(path, {0.01}, std::nullopt, Eigen::VectorXd(Eigen::VectorXd::Zero(6)));
+  ASSERT_TRUE(at_rest.has_value()) << at_rest.error();
+  EXPECT_EQ(at_rest->times.size(), toppra.generate(path, {0.01}).value().times.size());
+
+  // Too fast to follow within the acceleration limits, and the wrong size.
+  EXPECT_FALSE(toppra.generate(path, {0.01}, std::nullopt, 100.0 * start_velocity).has_value());
+  EXPECT_FALSE(toppra.generate(path, {0.01}, std::nullopt, Eigen::VectorXd::Ones(3)).has_value());
+}
+
 }  // namespace roboplan

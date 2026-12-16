@@ -181,7 +181,8 @@ PathParameterizerTOPPRA::getPathPositionVectors(const JointPath& path,
 }
 
 std::shared_ptr<toppra::PiecewisePolyPath>
-PathParameterizerTOPPRA::generateCubicSpline(const toppra::Vectors& path_pos_vecs) {
+PathParameterizerTOPPRA::generateCubicSpline(const toppra::Vectors& path_pos_vecs,
+                                             const std::optional<Eigen::VectorXd>& start_tangent) {
   const auto num_pts = path_pos_vecs.size();
   Eigen::VectorXd times(num_pts);
   double s = 0.0;
@@ -193,6 +194,9 @@ PathParameterizerTOPPRA::generateCubicSpline(const toppra::Vectors& path_pos_vec
   // Natural boundary conditions: order 2 is the second derivative, set to zero at both endpoints.
   toppra::BoundaryCond bc{2, Eigen::VectorXd::Zero(path_pos_vecs.at(0).size())};
   toppra::BoundaryCondFull bc_full{{bc, bc}};
+  if (start_tangent) {
+    bc_full[0] = toppra::BoundaryCond{1, *start_tangent};
+  }
 
   const auto spline = toppra::PiecewisePolyPath::CubicSpline(path_pos_vecs, times, bc_full);
   return std::make_shared<toppra::PiecewisePolyPath>(spline);
@@ -218,7 +222,8 @@ PathParameterizerTOPPRA::generateCubicHermiteSpline(const toppra::Vectors& path_
 
 tl::expected<JointTrajectory, std::string>
 PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& options,
-                                  const std::optional<Eigen::VectorXd>& q_reference) {
+                                  const std::optional<Eigen::VectorXd>& q_reference,
+                                  const std::optional<Eigen::VectorXd>& start_velocity) {
   if (q_reference) {
     if (const auto valid = scene_->validateReferencePositions(*q_reference); !valid) {
       return tl::make_unexpected("Bad reference configuration: " + valid.error());
@@ -266,6 +271,28 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
   }
   auto path_pos_vecs = maybe_path_pos_vecs.value();
 
+  // A start velocity becomes the spline's tangent at the first waypoint, scaled so that it spans
+  // about one segment, plus a matching initial path velocity.
+  std::optional<Eigen::VectorXd> start_tangent;
+  double start_path_velocity = 0.0;
+  if (start_velocity && start_velocity->norm() > 1.0e-6) {
+    if (start_velocity->size() != vel_upper_limits_.size()) {
+      return tl::make_unexpected("Start velocity has " + std::to_string(start_velocity->size()) +
+                                 " values, but the group has " +
+                                 std::to_string(vel_upper_limits_.size()) + " velocity DOFs.");
+    }
+    // Planar joint velocities are in the body frame, so move them to path coordinates.
+    Eigen::VectorXd path_velocity = *start_velocity;
+    const auto& q_first = path_pos_vecs.front();
+    for (const auto idx : planar_q_indices_) {
+      path_velocity.segment<2>(idx) =
+          Eigen::Rotation2Dd(q_first(idx + 2)) * start_velocity->segment<2>(idx);
+    }
+    start_path_velocity =
+        path_velocity.norm() / std::max((path_pos_vecs.at(1) - q_first).norm(), 1.0e-6);
+    start_tangent = path_velocity / start_path_velocity;
+  }
+
   // Parse the spline fitting mode and set the collision-check options accordingly.
   // The basic rules are:
   // - If Hermite mode is enabled, we don't need to iterate or check collisions.
@@ -288,6 +315,10 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
     max_collision_iterations = options.max_adaptive_iterations;
     break;
   }
+  if (start_tangent) {
+    max_collision_iterations = std::max(max_collision_iterations, 1);
+    using_blend_path = false;
+  }
 
   // Inserting waypoints cannot fix colliding endpoints, so skip straight to the fallback.
   if (max_collision_iterations > 0) {
@@ -305,7 +336,7 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
     if (using_blend_path) {
       geom_path = std::make_shared<LinearBlendPath>(path_pos_vecs, options.max_blend_deviation);
     } else {
-      geom_path = generateCubicSpline(path_pos_vecs);
+      geom_path = generateCubicSpline(path_pos_vecs, start_tangent);
     }
 
     // Collision check the geometric path.
@@ -354,6 +385,9 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
   // If necessary, fall back to a Hermite cubic spline using the original path. This happens with
   // Hermite mode or if we didn't find a collision-free path with the other modes. Clear the blend
   // path flag so the gridpoint seeding below does not reuse a colliding linear blend path.
+  if (!found_collision_free_path && start_tangent) {
+    return tl::make_unexpected("The path leaving at the start velocity is in collision.");
+  }
   if (!found_collision_free_path) {
     geom_path = generateCubicHermiteSpline(
         getPathPositionVectors(path, scene_context.getJointPositions()).value());
@@ -379,11 +413,12 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
   if (!planar_q_indices_.empty()) {
     geom_path = std::make_shared<PlanarBodyFramePath>(geom_path, planar_q_indices_);
   }
+  // toppra 0.6.11 takes the start velocity as a squared path velocity.
   acc_constraint->discretizationType(toppra::DiscretizationType::Interpolation);
   toppra::PathParametrizationAlgorithmPtr algo =
       std::make_shared<toppra::algorithm::TOPPRA>(constraints, geom_path);
   algo->setGridpoints(gridpoints);
-  auto rc = algo->computePathParametrization();
+  auto rc = algo->computePathParametrization(start_path_velocity * start_path_velocity);
 
   // Interpolation can fail the forward pass numerically where the profile rides the acceleration
   // limit along a blend arc. Collocation avoids that but enforces the limit more loosely, so it is
@@ -392,7 +427,7 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
     acc_constraint->discretizationType(toppra::DiscretizationType::Collocation);
     algo = std::make_shared<toppra::algorithm::TOPPRA>(constraints, geom_path);
     algo->setGridpoints(gridpoints);
-    rc = algo->computePathParametrization();
+    rc = algo->computePathParametrization(start_path_velocity * start_path_velocity);
   }
   if (rc != toppra::ReturnCode::OK) {
     return tl::make_unexpected("TOPPRA failed with return code " +

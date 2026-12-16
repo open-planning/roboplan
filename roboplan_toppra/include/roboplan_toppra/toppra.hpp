@@ -82,10 +82,16 @@ public:
   /// @param q_reference The full joint positions of the joints outside the group, used to
   /// collision check the fitted path (all modes but Hermite). If nullopt, the current joint
   /// positions are used.
+  /// @param start_velocity The group's joint velocities at the first waypoint, for replanning
+  /// while moving. If set, the path is a cubic spline that leaves the first waypoint along it,
+  /// whatever the mode, and generation fails if that spline collides or cannot be followed
+  /// within the limits. It can be followed when the path first continues along the velocity for
+  /// about twice the stopping distance, with waypoints about that far apart.
   /// @return The trajectory if successful, else a string describing the error.
   tl::expected<JointTrajectory, std::string>
   generate(const JointPath& path, const TOPPRAOptions& options = {},
-           const std::optional<Eigen::VectorXd>& q_reference = std::nullopt);
+           const std::optional<Eigen::VectorXd>& q_reference = std::nullopt,
+           const std::optional<Eigen::VectorXd>& start_velocity = std::nullopt);
 
 private:
   /// @brief Helper function to convert the raw joint path to TOPP-RA compatible position vectors.
@@ -102,9 +108,11 @@ private:
   /// intermediate waypoints are passed through smoothly, but could deviate from the original path
   /// and therefore lead to collisions.
   /// @param path_pos_vecs The joint path position vectors.
+  /// @param start_tangent If set, the path derivative at the first waypoint.
   /// @return The resulting cubic spline.
   std::shared_ptr<toppra::PiecewisePolyPath>
-  generateCubicSpline(const toppra::Vectors& path_pos_vecs);
+  generateCubicSpline(const toppra::Vectors& path_pos_vecs,
+                      const std::optional<Eigen::VectorXd>& start_tangent = std::nullopt);
 
   /// @brief Helper function to extract a cubic Hermite spline from a joint path.
   /// @details This enforces zero velocity and acceleration at all waypoints, meaning the desired
