@@ -3,6 +3,7 @@
 #include <numbers>
 #include <stdexcept>
 
+#include <pinocchio/spatial/explog.hpp>
 #include <toppra/constraint/linear_joint_acceleration.hpp>
 #include <toppra/constraint/linear_joint_velocity.hpp>
 #include <toppra/parametrizer/const_accel.hpp>
@@ -61,6 +62,58 @@ private:
   toppra::GeometricPathPtr path_;
   std::vector<size_t> planar_q_indices_;
 };
+
+/// @brief Presents a path's floating joint derivatives in each joint's body frame.
+/// @details The path coordinates of a floating joint are a world position p and a rotation vector
+/// r. With R = exp(r) and J the right Jacobian of exp, the body velocity is (R^T p_s, J r_s) sd.
+class FloatingBodyFramePath : public toppra::GeometricPath {
+public:
+  /// @brief Constructor.
+  /// @param path The path in collapsed joint coordinates.
+  /// @param floating_q_indices The index of each floating joint's x coordinate in the path.
+  FloatingBodyFramePath(toppra::GeometricPathPtr path,
+                        const std::vector<size_t>& floating_q_indices)
+      : toppra::GeometricPath(path->configSize(), path->dof()), path_{std::move(path)},
+        floating_q_indices_{floating_q_indices} {}
+
+  toppra::Vector eval_single(toppra::value_type s, int order = 0) const override {
+    toppra::Vector value = path_->eval_single(s, order);
+    if (order == 0) {
+      return value;
+    }
+    const toppra::Vector q = path_->eval_single(s, 0);
+    const toppra::Vector q_s = order == 1 ? value : path_->eval_single(s, 1);
+    for (const auto idx : floating_q_indices_) {
+      const Eigen::Vector3d r = q.segment<3>(idx + 3);
+      const Eigen::Vector3d r_s = q_s.segment<3>(idx + 3);
+      const Eigen::Matrix3d R = pinocchio::exp3(r);
+      Eigen::Matrix3d J;
+      pinocchio::Jexp3(r, J);
+      const Eigen::Vector3d linear = R.transpose() * q_s.segment<3>(idx);
+      const Eigen::Vector3d angular = J * r_s;
+      if (order == 1) {
+        value.segment<3>(idx) = linear;
+        value.segment<3>(idx + 3) = angular;
+      } else {
+        // The right Jacobian's derivative along the path, by central differences.
+        constexpr double h = 1.0e-6;
+        Eigen::Matrix3d J_plus, J_minus;
+        pinocchio::Jexp3(r + h * r_s, J_plus);
+        pinocchio::Jexp3(r - h * r_s, J_minus);
+        value.segment<3>(idx) = R.transpose() * value.segment<3>(idx) - angular.cross(linear);
+        value.segment<3>(idx + 3) =
+            J * value.segment<3>(idx + 3) + (J_plus - J_minus) / (2.0 * h) * r_s;
+      }
+    }
+    return value;
+  }
+
+  toppra::Bound pathInterval() const override { return path_->pathInterval(); }
+
+private:
+  toppra::GeometricPathPtr path_;
+  std::vector<size_t> floating_q_indices_;
+};
 }  // namespace
 
 namespace roboplan {
@@ -116,6 +169,9 @@ PathParameterizerTOPPRA::PathParameterizerTOPPRA(const std::shared_ptr<Scene> sc
       continuous_q_indices_.push_back(q_idx + 2);
       planar_q_indices_.push_back(q_idx);
       q_idx += 3;  // increment by collapsed indices
+    } else if (maybe_joint_info->type == JointType::FLOATING) {
+      floating_q_indices_.push_back(q_idx);
+      q_idx += 6;  // increment by collapsed indices
     } else {
       q_idx += maybe_joint_info->num_position_dofs;
     }
@@ -125,12 +181,13 @@ PathParameterizerTOPPRA::PathParameterizerTOPPRA(const std::shared_ptr<Scene> sc
 tl::expected<toppra::Vectors, std::string>
 PathParameterizerTOPPRA::getPathPositionVectors(const JointPath& path,
                                                 const Eigen::VectorXd& q_base) {
-  // If the joint group contains any planar joints, densely resample each edge using the scene's
-  // SE(2)-aware interpolation. Otherwise the cubic spline would treat (x, y, theta) as independent
-  // Euclidean scalars and produce a straight-line motion in (x, y), which diverges from the
-  // SE(2) screw motion that the planner used for collision checking.
+  // If the joint group contains any planar or floating joints, densely resample each edge using
+  // the scene's Lie group interpolation. Otherwise the cubic spline would treat (x, y, theta) as
+  // independent Euclidean scalars and produce a straight-line motion in (x, y), which diverges
+  // from the screw motion that the planner used for collision checking.
+  const bool resample = !planar_q_indices_.empty() || !floating_q_indices_.empty();
   std::vector<Eigen::VectorXd> resampled_positions;
-  if (!planar_q_indices_.empty()) {
+  if (resample) {
     resampled_positions.reserve(path.positions.size());
     resampled_positions.push_back(path.positions.front());
     for (size_t idx = 1; idx < path.positions.size(); ++idx) {
@@ -149,7 +206,7 @@ PathParameterizerTOPPRA::getPathPositionVectors(const JointPath& path,
       resampled_positions.push_back(path.positions.at(idx));
     }
   }
-  const auto& positions = planar_q_indices_.empty() ? path.positions : resampled_positions;
+  const auto& positions = resample ? resampled_positions : path.positions;
 
   toppra::Vectors path_pos_vecs;
   path_pos_vecs.reserve(positions.size());
@@ -173,6 +230,16 @@ PathParameterizerTOPPRA::getPathPositionVectors(const JointPath& path,
         } else if (diff < -std::numbers::pi) {
           curr_collapsed(q_idx) += 2.0 * std::numbers::pi;
         }
+      }
+      // Likewise, pick the rotation vector closest to the previous one.
+      for (auto q_idx : floating_q_indices_) {
+        const Eigen::Vector3d rotvec = curr_collapsed.segment<3>(q_idx + 3);
+        const Eigen::Vector3d prev = prev_collapsed.segment<3>(q_idx + 3);
+        const double angle = rotvec.norm();
+        const Eigen::Vector3d axis =
+            angle > 1.0e-9 ? Eigen::Vector3d(rotvec / angle) : Eigen::Vector3d(prev.normalized());
+        const double turns = std::round((prev.dot(axis) - angle) / (2.0 * std::numbers::pi));
+        curr_collapsed.segment<3>(q_idx + 3) = (angle + 2.0 * std::numbers::pi * turns) * axis;
       }
     }
     path_pos_vecs.push_back(curr_collapsed);
@@ -375,9 +442,12 @@ PathParameterizerTOPPRA::generate(const JointPath& path, const TOPPRAOptions& op
       /* max_segment_error */ 1.0e-5, /* max_iteration */ 100, /* max_segment_length */ 0.02,
       /* min_num_points */ 100, initial_gridpoints);
 
-  // Solve TOPP-RA problem, limiting and reporting planar joints in their body frames.
+  // Solve TOPP-RA problem, limiting and reporting planar and floating joints in their body frames.
   if (!planar_q_indices_.empty()) {
     geom_path = std::make_shared<PlanarBodyFramePath>(geom_path, planar_q_indices_);
+  }
+  if (!floating_q_indices_.empty()) {
+    geom_path = std::make_shared<FloatingBodyFramePath>(geom_path, floating_q_indices_);
   }
   acc_constraint->discretizationType(toppra::DiscretizationType::Interpolation);
   toppra::PathParametrizationAlgorithmPtr algo =

@@ -44,16 +44,22 @@ YAML::Node loadJointLimitsConfig(const std::filesystem::path& path);
 /// @brief Builds a Pinocchio model and collision geometry from URDF XML.
 /// @param urdf_xml The URDF XML contents.
 /// @param package_paths Directories used to resolve `package://` mesh paths.
+/// @param root_joint If set to FLOATING or PLANAR, a joint of that type named `root_joint` joins
+/// the model to the world, as for a legged or mobile robot.
 PinocchioSceneDescription
 loadUrdfSceneDescriptionFromXml(const std::string& urdf_xml,
-                                const std::vector<std::filesystem::path>& package_paths = {});
+                                const std::vector<std::filesystem::path>& package_paths = {},
+                                const std::optional<JointType>& root_joint = std::nullopt);
 
 /// @brief Loads a URDF from disk and builds a Pinocchio model and collision geometry.
 /// @param urdf_path Path to the URDF file.
 /// @param package_paths Directories used to resolve `package://` mesh paths.
+/// @param root_joint If set to FLOATING or PLANAR, a joint of that type named `root_joint` joins
+/// the model to the world.
 PinocchioSceneDescription
 loadUrdfSceneDescription(const std::filesystem::path& urdf_path,
-                         const std::vector<std::filesystem::path>& package_paths = {});
+                         const std::vector<std::filesystem::path>& package_paths = {},
+                         const std::optional<JointType>& root_joint = std::nullopt);
 
 /// @brief Loads an MJCF model and its collision geometry from disk.
 PinocchioSceneDescription loadMjcfModel(const std::filesystem::path& mjcf_path);

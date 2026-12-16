@@ -32,6 +32,13 @@ target_link_libraries(
   PRIVATE roboplan_oink GTest::gmock_main GTest::gtest_main
           roboplan_example_models::roboplan_example_models)
 
+add_executable(test_center_of_mass_task tasks/test_center_of_mass_task.cpp)
+set_property(TARGET test_center_of_mass_task PROPERTY CXX_STANDARD 20)
+target_link_libraries(
+  test_center_of_mass_task
+  PRIVATE roboplan_oink GTest::gmock_main GTest::gtest_main
+          roboplan_example_models::roboplan_example_models)
+
 add_executable(test_velocity_limit constraints/test_velocity_limit.cpp)
 set_property(TARGET test_velocity_limit PROPERTY CXX_STANDARD 20)
 target_link_libraries(
@@ -79,6 +86,7 @@ if(ament_cmake_gtest_FOUND)
   ament_add_gtest_test(test_oink_iterative)
   ament_add_gtest_test(test_frame_task)
   ament_add_gtest_test(test_configuration_task)
+  ament_add_gtest_test(test_center_of_mass_task)
   ament_add_gtest_test(test_velocity_limit)
   ament_add_gtest_test(test_position_limit)
   ament_add_gtest_test(test_acceleration_limit)
@@ -91,6 +99,7 @@ else()
   gtest_add_tests(TARGET test_oink_iterative)
   gtest_add_tests(TARGET test_frame_task)
   gtest_add_tests(TARGET test_configuration_task)
+  gtest_add_tests(TARGET test_center_of_mass_task)
   gtest_add_tests(TARGET test_position_limit)
   gtest_add_tests(TARGET test_velocity_limit)
   gtest_add_tests(TARGET test_acceleration_limit)
