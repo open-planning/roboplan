@@ -642,24 +642,27 @@ TEST(RoboPlanFloatingRRTTest, PlanWithFloatingBase) {
   ASSERT_TRUE(scene->importSrdf(loadTextFile(model_prefix / "ur_robot_model" / "ur5_gripper.srdf"))
                   .has_value());
   ASSERT_TRUE(scene
-                  ->addBoxGeometry("wall", "universe", Box(0.1, 4.0, 4.0),
+                  ->addBoxGeometry("wall", "universe", Box(0.3, 2.0, 2.0),
                                    Eigen::Matrix4d::Identity(), Eigen::Vector4d::Ones())
                   .has_value());
   scene->setRngSeed(1234);
 
-  // Start and end on opposite sides of the wall, each with a random base rotation.
+  // Start and end on opposite sides of the wall, each with a random base rotation. The base
+  // position is sampled within 2 m of the origin, which leaves room to go around the wall.
   JointConfiguration start, goal;
   start.positions = scene->randomCollisionFreePositions().value();
-  start.positions(0) = -1.5;
+  start.positions.head<3>() << -1.5, 0.0, 0.0;
   goal.positions = scene->randomCollisionFreePositions().value();
-  goal.positions(0) = 1.5;
+  goal.positions.head<3>() << 1.5, 0.0, 0.0;
   ASSERT_FALSE(scene->hasCollisions(start.positions));
   ASSERT_FALSE(scene->hasCollisions(goal.positions));
+  ASSERT_TRUE(hasCollisionsAlongPath(*scene, start.positions, goal.positions, 0.01));
 
   RRTOptions options;
   options.rrt_connect = true;
   options.max_nodes = 10000;
   options.max_connection_distance = 1.0;
+  options.collision_check_step_size = 0.02;
   RRT rrt(scene, options);
   rrt.setRngSeed(1234);
   const auto path = rrt.plan(start, goal);
