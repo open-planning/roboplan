@@ -176,6 +176,9 @@ Scene::Scene(const std::string& name, const PinocchioSceneDescription& descripti
   joint_group_info_map_ = createDefaultJointGroupInfo(model_);
 
   model_data_ = pinocchio::Data(model_);
+  for (const auto& geom_obj : collision_model_.geometryObjects) {
+    geom_obj.geometry->computeLocalAABB();
+  }
   refreshCollisionData();
 
   // Initialize the current state of the scene.
@@ -445,15 +448,18 @@ Scene::randomCollisionFreePositions(const std::vector<std::string>& joint_names,
 }
 
 void Scene::refreshCollisionData() {
-  collision_model_data_ = pinocchio::GeometryData(collision_model_);
-  rebuildBroadphaseManager();
-}
-
-void Scene::rebuildBroadphaseManager() {
   // Any caller that reaches here changed the number of geometries or collision pairs, which is
   // exactly what makes an existing SceneContext's fixed-size scratch the wrong shape.
   ++geometry_version_;
+  collision_model_data_ = pinocchio::GeometryData(collision_model_);
 
+  // Rebuilt on the next hasCollisions() rather than here. Building it recomputes the local AABBs
+  // of the coal geometries, which clones share, so doing that on every clone or attach would race
+  // with collision checks running on another clone.
+  broadphase_manager_.reset();
+}
+
+void Scene::rebuildBroadphaseManager() const {
   // The manager caches AABB-tree state and pointers into collision_model_/collision_model_data_,
   // so it is rebuilt from scratch whenever the collision data is (re)assigned.
   broadphase_manager_.emplace(&model_, &collision_model_, &collision_model_data_);
@@ -470,6 +476,9 @@ bool Scene::hasCollisions(const Eigen::VectorXd& q, const bool debug) const {
   if (!debug) {
     // Fast path: broadphase AABB-tree culling, stopping at the first collision. The one-shot
     // overload runs forward kinematics, updates geometry placements + the AABB tree, then collides.
+    if (!broadphase_manager_) {
+      rebuildBroadphaseManager();
+    }
     return pinocchio::computeCollisions(model_, model_data_, *broadphase_manager_, q,
                                         /*stopAtFirstCollision=*/true);
   }
@@ -1355,6 +1364,7 @@ Scene::addGeometry(const pinocchio::GeometryObject& geom_obj,
     allowed_ids.insert(maybe_ids->begin(), maybe_ids->end());
   }
 
+  geom_obj.geometry->computeLocalAABB();
   const auto collision_geom_idx = collision_model_.addGeometryObject(geom_obj, model_);
   collision_geometry_map_[geom_obj.name] = collision_geom_idx;
 
@@ -1389,6 +1399,22 @@ tl::expected<void, std::string> Scene::updateGeometryPlacement(const std::string
   }
   placeGeometry(collision_geom_idx, maybe_parent_frame_id.value(), pinocchio::SE3(tform));
   return {};
+}
+
+tl::expected<Eigen::Matrix4d, std::string>
+Scene::getGeometryPlacement(const std::string& name, const std::string& parent_frame) const {
+  auto it = collision_geometry_map_.find(name);
+  if (it == collision_geometry_map_.end()) {
+    return tl::make_unexpected("Could not find object '" + name + "'.");
+  }
+  const auto maybe_parent_frame_id = getFrameId(parent_frame);
+  if (!maybe_parent_frame_id) {
+    return tl::make_unexpected(maybe_parent_frame_id.error());
+  }
+  // Its own data, so that threads planning from one scene can all read placements from it.
+  pinocchio::Data data(model_);
+  return getGeometryPlacementInFrame(data, it->second, maybe_parent_frame_id.value())
+      .toHomogeneousMatrix();
 }
 
 tl::expected<void, std::string> Scene::removeGeometry(const std::string& name) {
@@ -1450,7 +1476,8 @@ tl::expected<void, std::string> Scene::detachObject(const std::string& object_na
 
   const auto geom_idx = collision_geometry_map_.at(object_name);
   const auto universe_id = model_.getFrameId("universe");
-  placeGeometry(geom_idx, universe_id, getGeometryPlacementInFrame(geom_idx, universe_id));
+  placeGeometry(geom_idx, universe_id,
+                getGeometryPlacementInFrame(model_data_, geom_idx, universe_id));
   setCollisionPairs(it->second, true);
   attached_object_pairs_.erase(it);
   refreshCollisionData();
@@ -1496,7 +1523,8 @@ Scene::setAttachment(const std::string& object_name, const std::string& parent_f
   }
 
   const auto frame_T_object =
-      tform ? pinocchio::SE3(*tform) : getGeometryPlacementInFrame(geom_idx, parent_frame_id);
+      tform ? pinocchio::SE3(*tform)
+            : getGeometryPlacementInFrame(model_data_, geom_idx, parent_frame_id);
 
   // Restore any previous attachment's pairs first, so pairs shared with the new attachment are
   // still recorded below.
@@ -1524,14 +1552,14 @@ void Scene::placeGeometry(pinocchio::GeomIndex geom_idx, pinocchio::FrameIndex f
   collision_geom.placement = frame.placement * frame_T_geom;
 }
 
-pinocchio::SE3 Scene::getGeometryPlacementInFrame(pinocchio::GeomIndex geom_idx,
+pinocchio::SE3 Scene::getGeometryPlacementInFrame(pinocchio::Data& data,
+                                                  pinocchio::GeomIndex geom_idx,
                                                   pinocchio::FrameIndex frame_id) const {
-  pinocchio::forwardKinematics(model_, model_data_, cur_state_.positions);
-  pinocchio::updateFramePlacement(model_, model_data_, frame_id);
+  pinocchio::forwardKinematics(model_, data, cur_state_.positions);
+  pinocchio::updateFramePlacement(model_, data, frame_id);
   const auto& collision_geom = collision_model_.geometryObjects.at(geom_idx);
-  const auto world_T_geom =
-      model_data_.oMi.at(collision_geom.parentJoint) * collision_geom.placement;
-  return model_data_.oMf.at(frame_id).actInv(world_T_geom);
+  const auto world_T_geom = data.oMi.at(collision_geom.parentJoint) * collision_geom.placement;
+  return data.oMf.at(frame_id).actInv(world_T_geom);
 }
 
 tl::expected<std::vector<pinocchio::GeomIndex>, std::string>
