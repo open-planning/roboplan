@@ -76,8 +76,10 @@ void init_toppra(nanobind::module_& m) {
            "Time-parameterizes a joint-space path using TOPP-RA. Planar joint velocities and "
            "accelerations are limited and reported in the joint's body frame. The fitted path is "
            "collision checked (all modes but Hermite) with the joints outside the group at "
-           "q_reference, or at the scene's current positions if it is None.",
-           "path"_a, "options"_a = TOPPRAOptions{}, "q_reference"_a = nanobind::none());
+           "q_reference, or at the scene's current positions if it is None. With a "
+           "start_velocity, the path first continues straight along it for the stopping distance.",
+           "path"_a, "options"_a = TOPPRAOptions{}, "q_reference"_a = nanobind::none(),
+           "start_velocity"_a = nanobind::none());
 }
 
 }  // namespace roboplan
