@@ -11,7 +11,10 @@ license = "MIT"
 requires-python = ">=3.10,<3.15"
 authors = [{ name = "Sebastian Castro", email = "sebas.a.castro@gmail.com" }]
 classifiers = ["License :: OSI Approved :: MIT License"]
-dependencies = ["roboplan-common ==0.9.0"]
+dependencies = [
+    "roboplan-common ==0.9.0",
+    "roboplan-example-models-data ==0.9.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/open-planning/roboplan"
@@ -37,4 +40,4 @@ dlfcn-win32 = ">=1.4.2,<2"
 
 [tool.cmeel]
 run-tests = false
-configure-args = ["-DBUILD_PYTHON_BINDINGS=ON", "-DGENERATE_PYTHON_STUBS=OFF"]
+configure-args = ["-DBUILD_PYTHON_BINDINGS=ON", "-DGENERATE_PYTHON_STUBS=OFF", "-DINSTALL_MODELS=OFF"]
