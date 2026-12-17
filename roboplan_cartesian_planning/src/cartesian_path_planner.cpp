@@ -245,10 +245,11 @@ CartesianPathPlanner::plan(const CartesianPath& path, const JointConfiguration& 
   // every pair to allow, and only colliding samples pay for the all-pairs check.
   std::set<std::pair<std::string, std::string>> colliding_pairs;
   std::optional<double> first_collision;
+  const SceneContext context(*scene_);
   for (size_t i = 0; i < resolved->samples.positions.size(); ++i) {
     const auto& q = resolved->samples.positions.at(i);
-    if (scene_->hasCollisions(q)) {
-      const auto pairs = scene_->getCollidingPairs(q);
+    if (context.hasCollisions(q)) {
+      const auto pairs = context.getCollidingPairs(q);
       colliding_pairs.insert(pairs.begin(), pairs.end());
       if (!first_collision) {
         first_collision = resolved->parameters.at(i);
