@@ -59,6 +59,7 @@ DIVIDER_SIZE = (0.3, 0.02, 0.4)
 APPROACH_DISTANCE = 0.1
 COLLISION_CHECK_STEP_SIZE = 0.02
 TRAJ_DT = 0.01
+IK_DISTINCT_TOLERANCE = 0.1
 
 
 def object_pose(table: int, slot_y: float) -> np.ndarray:
@@ -101,6 +102,7 @@ class Planner:
         self.q_indices = scene.getJointGroupInfo(group_name).q_indices
         self.joint_names = scene.getJointGroupInfo(group_name).joint_names
         self.context = SceneContext(scene)
+        self.context.setRngSeed(seed)
         self.ik = SimpleIk(
             scene, SimpleIkOptions(group_name=group_name, max_time=0.05, max_restarts=5)
         )
@@ -137,18 +139,25 @@ class Planner:
         return q
 
     def connect(
-        self, q_start: np.ndarray, q_goal: np.ndarray
+        self, q_start: np.ndarray, q_goal: np.ndarray, num_plans: int
     ) -> JointTrajectory | None:
-        """Plans a collision-free trajectory between two configurations."""
+        """Plans collision-free trajectories between two configurations, keeping the shortest."""
         start, goal = JointConfiguration(), JointConfiguration()
         start.positions = q_start[self.q_indices]
         goal.positions = q_goal[self.q_indices]
-        try:
-            path = self.rrt.plan(start, goal, [], q_start)
-            path = self.shortcutter.shortcut(path, [], q_start)
-            return self.toppra.generate(path, TOPPRAOptions(dt=TRAJ_DT), q_start)
-        except RuntimeError:
-            return None
+        best = None
+        for _ in range(num_plans):
+            try:
+                path = self.rrt.plan(start, goal, [], q_start)
+                path = self.shortcutter.shortcut(path, [], q_start)
+                trajectory = self.toppra.generate(
+                    path, TOPPRAOptions(dt=TRAJ_DT), q_start
+                )
+            except RuntimeError:
+                continue
+            if best is None or trajectory.times[-1] < best.times[-1]:
+                best = trajectory
+        return best
 
     def straight(
         self, q_start: np.ndarray, q_goal: np.ndarray
@@ -181,15 +190,21 @@ class Stage:
         return [0] if self.kind == "move" else list(range(len(YAWS)))
 
     def expand(
-        self, state: State, alternative: int, seed: int, max_planning_time: float
-    ) -> State | None:
-        """Plans this stage from a state. Returns the state it leads to, or None if it fails."""
+        self,
+        state: State,
+        alternative: int,
+        seed: int,
+        max_planning_time: float,
+        num_ik_samples: int,
+        num_plan_samples: int,
+    ) -> list[State]:
+        """Plans this stage from a state. Returns the states it leads to, one per IK solution."""
         planner = Planner(state.scene, "arm", seed, max_planning_time)
         if self.kind == "move":
-            trajectory = planner.connect(state.q, self.q_goal)
+            trajectory = planner.connect(state.q, self.q_goal, num_plan_samples)
             if trajectory is None:
-                return None
-            return make_state(state, state.scene, self.q_goal, [Motion(trajectory)])
+                return []
+            return [make_state(state, state.scene, self.q_goal, [Motion(trajectory)])]
 
         # Where the object is, or how it is held, is read from the hypothetical scene.
         turn = pin.SE3(
@@ -207,36 +222,53 @@ class Stage:
         world_T_above = world_T_tool.copy()
         world_T_above[2, 3] += APPROACH_DISTANCE
 
-        # Seeding from the stage's inputs alone gives every state the same solutions, so the
-        # states that an alternative leads to really are interchangeable.
-        q_seed = state.q if self.kind == "place" else self.q_goal
-        q_contact = planner.solve_ik(world_T_tool, q_seed, state.q)
-        if q_contact is None:
-            return None
-        q_above = planner.solve_ik(world_T_above, q_contact, state.q)
-        if q_above is None:
-            return None
+        # The first IK solution is seeded from the stage's inputs, and the rest from random
+        # configurations to find other ways of reaching the same pose.
+        states, contacts = [], []
+        for sample in range(num_ik_samples):
+            if sample == 0:
+                q_seed = state.q if self.kind == "place" else self.q_goal
+            else:
+                q_seed = planner.context.randomPositions()
+            q_contact = planner.solve_ik(world_T_tool, q_seed, state.q)
+            if q_contact is None or any(
+                np.abs(q_contact - q).max() < IK_DISTINCT_TOLERANCE for q in contacts
+            ):
+                continue
+            contacts.append(q_contact)
+            q_above = planner.solve_ik(world_T_above, q_contact, state.q)
+            if q_above is None:
+                continue
 
-        to_above = planner.connect(state.q, q_above)
-        down = planner.straight(q_above, q_contact) if to_above else None
-        if down is None:
-            return None
+            down = planner.straight(q_above, q_contact)
+            to_above = (
+                planner.connect(state.q, q_above, num_plan_samples) if down else None
+            )
+            if to_above is None:
+                continue
 
-        # The world after grasping or releasing is a clone, which other threads never see change.
-        scene = state.scene.clone()
-        scene.setJointPositions(q_contact)
-        if self.kind == "pick":
-            scene.attachObject(self.object_name, GRASP_FRAME, GRIPPER_LINKS)
-            event = Motion(down, attach=self.object_name)
-        else:
-            scene.detachObject(self.object_name)
-            event = Motion(down, detach=self.object_name)
-        scene.setJointPositions(q_above)
+            # The world after grasping or releasing is a clone, which other threads never see
+            # change.
+            scene = state.scene.clone()
+            scene.setJointPositions(q_contact)
+            if self.kind == "pick":
+                scene.attachObject(self.object_name, GRASP_FRAME, GRIPPER_LINKS)
+                event = Motion(down, attach=self.object_name)
+            else:
+                scene.detachObject(self.object_name)
+                event = Motion(down, detach=self.object_name)
+            scene.setJointPositions(q_above)
 
-        up = Planner(scene, "arm", seed, max_planning_time).straight(q_contact, q_above)
-        if up is None:
-            return None
-        return make_state(state, scene, q_above, [Motion(to_above), event, Motion(up)])
+            up = Planner(scene, "arm", seed, max_planning_time).straight(
+                q_contact, q_above
+            )
+            if up is not None:
+                states.append(
+                    make_state(
+                        state, scene, q_above, [Motion(to_above), event, Motion(up)]
+                    )
+                )
+        return states
 
 
 def make_state(
@@ -252,31 +284,48 @@ def plan_task(
     num_threads: int,
     seed: int,
     max_planning_time: float,
+    num_ik_samples: int,
+    num_plan_samples: int,
+    states_per_alternative: int,
 ) -> State | None:
-    """Plans the stages in order, keeping the cheapest state per alternative of each stage."""
+    """Plans the stages in order, keeping the cheapest states per alternative of each stage."""
     states = [start]
     with ThreadPoolExecutor(num_threads) as pool:
         for stage in stages:
             jobs = [(state, alt) for state in states for alt in stage.alternatives()]
             tic = time.perf_counter()
             futures = [
-                pool.submit(stage.expand, state, alt, seed, max_planning_time)
+                pool.submit(
+                    stage.expand,
+                    state,
+                    alt,
+                    seed,
+                    max_planning_time,
+                    num_ik_samples,
+                    num_plan_samples,
+                )
                 for state, alt in jobs
             ]
             results = [future.result() for future in futures]
-            best: dict[int, State] = {}
+            by_alternative: dict[int, list[State]] = {}
             for (_, alt), result in zip(jobs, results):
-                if result and (alt not in best or result.cost < best[alt].cost):
-                    best[alt] = result
-            num_solved = sum(result is not None for result in results)
+                by_alternative.setdefault(alt, []).extend(result)
+            num_solved = sum(len(result) > 0 for result in results)
+            num_found = sum(len(result) for result in results)
+            states = [
+                state
+                for found in by_alternative.values()
+                for state in sorted(found, key=lambda s: s.cost)[
+                    :states_per_alternative
+                ]
+            ]
             print(
-                f"  {stage.name:<12} {len(states)} states x {len(stage.alternatives())}"
-                f" alternatives: {num_solved}/{len(jobs)} planned in"
-                f" {time.perf_counter() - tic:.2f} s, {len(best)} states kept"
+                f"  {stage.name:<12} {len(jobs):>3} jobs: {num_solved} solved with"
+                f" {num_found} solutions in {time.perf_counter() - tic:.2f} s,"
+                f" {len(states)} states kept"
             )
-            if not best:
+            if not states:
                 return None
-            states = list(best.values())
     return min(states, key=lambda state: state.cost)
 
 
@@ -284,6 +333,9 @@ def main(
     num_threads: int = 8,
     max_planning_time: float = 5.0,
     rng_seed: int = 1337,
+    num_ik_samples: int = 5,
+    num_plan_samples: int = 5,
+    states_per_alternative: int = 1,
     visualize: bool = True,
     host: str = "localhost",
     port: str = "8000",
@@ -295,6 +347,9 @@ def main(
         num_threads: The number of threads planning the lattice.
         max_planning_time: The maximum time (in seconds) for each RRT search.
         rng_seed: The seed for the IK solvers' and RRT planners' random number generators.
+        num_ik_samples: The number of IK solutions to try for each grasp or placement.
+        num_plan_samples: The number of motion plans to try for each IK solution.
+        states_per_alternative: The number of states to keep per alternative of each stage.
         visualize: Whether to play the plan back in the ViserVisualizer.
         host: The host for the ViserVisualizer.
         port: The port for the ViserVisualizer.
@@ -367,7 +422,14 @@ def main(
     print(f"Planning {len(stages)} stages on {num_threads} threads:")
     tic = time.perf_counter()
     goal = plan_task(
-        State(scene.clone(), q_home), stages, num_threads, rng_seed, max_planning_time
+        State(scene.clone(), q_home),
+        stages,
+        num_threads,
+        rng_seed,
+        max_planning_time,
+        num_ik_samples,
+        num_plan_samples,
+        states_per_alternative,
     )
     if goal is None:
         raise RuntimeError("Could not plan the task.")
