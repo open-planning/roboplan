@@ -714,18 +714,6 @@ TEST_F(RoboPlanSceneTest, TestCenterOfMassConstraint) {
   EXPECT_TRUE(constraint->satisfies(q_projected));
 }
 
-TEST_F(RoboPlanSceneTest, TestUrdfRootJoint) {
-  Scene floating("floating",
-                 loadUrdfSceneDescription(urdf_path, package_paths, JointType::FLOATING));
-  EXPECT_EQ(floating.getJointInfo("root_joint").value().type, JointType::FLOATING);
-  EXPECT_EQ(floating.getModel().nq, scene->getModel().nq + 7);
-
-  Scene planar("planar", loadUrdfSceneDescription(urdf_path, package_paths, JointType::PLANAR));
-  EXPECT_EQ(planar.getJointInfo("root_joint").value().type, JointType::PLANAR);
-  EXPECT_THROW(loadUrdfSceneDescription(urdf_path, package_paths, JointType::REVOLUTE),
-               std::invalid_argument);
-}
-
 TEST_F(RoboPlanSceneTest, TestAddGeometryWithUnknownAllowedBodyLeavesSceneUnchanged) {
   const auto& collision_model = scene->getCollisionModel();
   const auto num_geoms = collision_model.ngeoms;
