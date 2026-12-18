@@ -211,14 +211,12 @@ void init_core_scene(nanobind::module_& m) {
         "path"_a);
   m.def("loadUrdfSceneDescriptionFromXml", &loadUrdfSceneDescriptionFromXml,
         "Builds a PinocchioSceneDescription from URDF XML. `package_paths` resolve `package://` "
-        "mesh paths. A FLOATING or PLANAR `root_joint` joins the model to the world.",
-        "urdf_xml"_a, "package_paths"_a = std::vector<std::filesystem::path>(),
-        "root_joint"_a = nanobind::none());
+        "mesh paths.",
+        "urdf_xml"_a, "package_paths"_a = std::vector<std::filesystem::path>());
   m.def("loadUrdfSceneDescription", &loadUrdfSceneDescription,
         "Loads a URDF file into a PinocchioSceneDescription. `package_paths` resolve "
-        "`package://` mesh paths. A FLOATING or PLANAR `root_joint` joins the model to the world.",
-        "urdf_path"_a, "package_paths"_a = std::vector<std::filesystem::path>(),
-        "root_joint"_a = nanobind::none());
+        "`package://` mesh paths.",
+        "urdf_path"_a, "package_paths"_a = std::vector<std::filesystem::path>());
   m.def("loadMjcfModel", &loadMjcfModel, "Loads an MJCF file into a PinocchioSceneDescription.",
         "mjcf_path"_a);
 

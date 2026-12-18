@@ -678,9 +678,17 @@ def test_mimics() -> None:
 
 
 def test_floating_root_joint() -> None:
+    floating_joint = """
+  <link name="world"/>
+  <joint name="root_joint" type="floating">
+    <parent link="world"/>
+    <child link="base_link"/>
+  </joint>
+</robot>
+"""
     scene = Scene(
         "floating_scene",
-        loadUrdfSceneDescriptionFromXml(URDF, root_joint=JointType.FLOATING),
+        loadUrdfSceneDescriptionFromXml(URDF.replace("</robot>", floating_joint)),
     )
     assert scene.getJointNames()[0] == "root_joint"
     # A floating joint is 7 positions and 6 velocities; the continuous joint is 2 and 1.

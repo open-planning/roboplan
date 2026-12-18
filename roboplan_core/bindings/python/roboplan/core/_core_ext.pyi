@@ -443,14 +443,14 @@ class YamlNode:
 def loadJointLimitsConfig(path: str | os.PathLike) -> YamlNode:
     """Loads a joint-limits config from disk."""
 
-def loadUrdfSceneDescriptionFromXml(urdf_xml: str, package_paths: Sequence[str | os.PathLike] = [], root_joint: JointType | None = None) -> PinocchioSceneDescription:
+def loadUrdfSceneDescriptionFromXml(urdf_xml: str, package_paths: Sequence[str | os.PathLike] = []) -> PinocchioSceneDescription:
     """
-    Builds a PinocchioSceneDescription from URDF XML. `package_paths` resolve `package://` mesh paths. A FLOATING or PLANAR `root_joint` joins the model to the world.
+    Builds a PinocchioSceneDescription from URDF XML. `package_paths` resolve `package://` mesh paths.
     """
 
-def loadUrdfSceneDescription(urdf_path: str | os.PathLike, package_paths: Sequence[str | os.PathLike] = [], root_joint: JointType | None = None) -> PinocchioSceneDescription:
+def loadUrdfSceneDescription(urdf_path: str | os.PathLike, package_paths: Sequence[str | os.PathLike] = []) -> PinocchioSceneDescription:
     """
-    Loads a URDF file into a PinocchioSceneDescription. `package_paths` resolve `package://` mesh paths. A FLOATING or PLANAR `root_joint` joins the model to the world.
+    Loads a URDF file into a PinocchioSceneDescription. `package_paths` resolve `package://` mesh paths.
     """
 
 def loadMjcfModel(mjcf_path: str | os.PathLike) -> PinocchioSceneDescription:
