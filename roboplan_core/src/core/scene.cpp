@@ -67,21 +67,10 @@ YAML::Node loadJointLimitsConfig(const std::filesystem::path& path) {
 
 PinocchioSceneDescription
 loadUrdfSceneDescriptionFromXml(const std::string& urdf_xml,
-                                const std::vector<std::filesystem::path>& package_paths,
-                                const std::optional<JointType>& root_joint) {
+                                const std::vector<std::filesystem::path>& package_paths) {
   PinocchioSceneDescription description;
-  if (!root_joint) {
-    pinocchio::urdf::buildModelFromXML(urdf_xml, description.model, /*verbose*/ false,
-                                       /*mimic*/ true);
-  } else if (*root_joint == JointType::FLOATING) {
-    pinocchio::urdf::buildModelFromXML(urdf_xml, pinocchio::JointModelFreeFlyer(),
-                                       description.model, /*verbose*/ false, /*mimic*/ true);
-  } else if (*root_joint == JointType::PLANAR) {
-    pinocchio::urdf::buildModelFromXML(urdf_xml, pinocchio::JointModelPlanar(), description.model,
-                                       /*verbose*/ false, /*mimic*/ true);
-  } else {
-    throw std::invalid_argument("The root joint must be FLOATING or PLANAR.");
-  }
+  pinocchio::urdf::buildModelFromXML(urdf_xml, description.model, /*verbose*/ false,
+                                     /*mimic*/ true);
 
   std::vector<std::string> package_paths_str;
   package_paths_str.reserve(package_paths.size());
@@ -96,9 +85,8 @@ loadUrdfSceneDescriptionFromXml(const std::string& urdf_xml,
 
 PinocchioSceneDescription
 loadUrdfSceneDescription(const std::filesystem::path& urdf_path,
-                         const std::vector<std::filesystem::path>& package_paths,
-                         const std::optional<JointType>& root_joint) {
-  return loadUrdfSceneDescriptionFromXml(loadTextFile(urdf_path), package_paths, root_joint);
+                         const std::vector<std::filesystem::path>& package_paths) {
+  return loadUrdfSceneDescriptionFromXml(loadTextFile(urdf_path), package_paths);
 }
 
 PinocchioSceneDescription loadMjcfModel(const std::filesystem::path& mjcf_path) {

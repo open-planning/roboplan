@@ -635,10 +635,14 @@ TEST_F(RoboPlanRRTTest, ConcurrentSeededPlansMatchTheSerialPlan) {
 
 TEST(RoboPlanFloatingRRTTest, PlanWithFloatingBase) {
   const auto model_prefix = example_models::get_package_models_dir();
+  // Make the joint between the arm and the world a floating one.
+  auto urdf = loadTextFile(model_prefix / "ur_robot_model" / "ur5_gripper.urdf");
+  const std::string fixed_joint = R"(<joint name="world_joint" type="fixed">)";
+  urdf.replace(urdf.find(fixed_joint), fixed_joint.size(),
+               R"(<joint name="world_joint" type="floating">)");
   auto scene = std::make_shared<Scene>(
       "floating_scene",
-      loadUrdfSceneDescription(model_prefix / "ur_robot_model" / "ur5_gripper.urdf",
-                               {example_models::get_package_share_dir()}, JointType::FLOATING));
+      loadUrdfSceneDescriptionFromXml(urdf, {example_models::get_package_share_dir()}));
   ASSERT_TRUE(scene->importSrdf(loadTextFile(model_prefix / "ur_robot_model" / "ur5_gripper.srdf"))
                   .has_value());
   ASSERT_TRUE(scene
