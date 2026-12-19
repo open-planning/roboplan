@@ -5,4 +5,4 @@
 - RRT-Connect (`rrt_connect`), RRT* (`rrt_star`) and `fast_return` are independent, combinable
   options on the single `RRT` class (`RRTOptions` in `rrt.hpp`); add variants as options, not new
   planner classes.
-- `plan()` returns `tl::expected<JointPath, std::string>`.
+- Bindings: `bindings/src/rrt.cpp`, tests in `bindings/test/test_rrt.py`.
