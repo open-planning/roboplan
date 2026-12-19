@@ -219,6 +219,60 @@ class ConfigurationTask(Task):
         Sets the target joint configuration for this task, for runtime retargeting.
         """
 
+class CenterOfMassTaskOptions:
+    """Parameters for CenterOfMassTask."""
+
+    def __init__(self, cost: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')] = ..., task_gain: float = 1.0, lm_damping: float = 0.0, tolerance: float = 0.001, priority: int = 1) -> None: ...
+
+    @property
+    def cost(self) -> Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')]:
+        """Cost weight per world axis. Zero leaves an axis free."""
+
+    @cost.setter
+    def cost(self, arg: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')], /) -> None: ...
+
+    @property
+    def task_gain(self) -> float:
+        """Task gain for low-pass filtering."""
+
+    @task_gain.setter
+    def task_gain(self, arg: float, /) -> None: ...
+
+    @property
+    def lm_damping(self) -> float:
+        """Levenberg-Marquardt damping."""
+
+    @lm_damping.setter
+    def lm_damping(self, arg: float, /) -> None: ...
+
+    @property
+    def tolerance(self) -> float:
+        """
+        Error norm (meters) within which solveIterativeIk() treats the task as reached.
+        """
+
+    @tolerance.setter
+    def tolerance(self, arg: float, /) -> None: ...
+
+    @property
+    def priority(self) -> int:
+        """Priority level (1 = highest)."""
+
+    @priority.setter
+    def priority(self, arg: int, /) -> None: ...
+
+class CenterOfMassTask(Task):
+    """Task to reach a world-frame center of mass position."""
+
+    def __init__(self, oink: Oink, target: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')], options: CenterOfMassTaskOptions = ...) -> None: ...
+
+    @property
+    def target(self) -> Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')]:
+        """Target center of mass position."""
+
+    @target.setter
+    def target(self, arg: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')], /) -> None: ...
+
 class Constraints:
     """Abstract base class for IK constraints."""
 

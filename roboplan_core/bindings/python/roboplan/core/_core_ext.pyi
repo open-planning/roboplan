@@ -817,6 +817,16 @@ class PoseConstraint(Constraint):
         The orientation residual norm, in radians, below which the constraint is satisfied.
         """
 
+class CenterOfMassConstraint(Constraint):
+    """
+    Constrains the robot's center of mass to an axis-aligned box in the world frame.
+    """
+
+    def __init__(self, scene: Scene, group_name: str, lower_bounds: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')], upper_bounds: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')], tolerance: float = 0.001) -> None: ...
+
+    def computeCenterOfMass(self, q: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')]:
+        """Computes the world-frame center of mass at a configuration."""
+
 class ConstraintProjectorOptions:
     """Options struct for constraint projection."""
 

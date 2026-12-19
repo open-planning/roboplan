@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include <roboplan/core/constraints.hpp>
 #include <roboplan/core/path_utils.hpp>
 #include <roboplan/core/scene.hpp>
 #include <roboplan/core/scene_utils.hpp>
@@ -676,6 +677,41 @@ TEST_F(RoboPlanSceneTest, TestCloneIsIndependent) {
   // The clone doesn't reference the original's collision data.
   scene.reset();
   EXPECT_TRUE(clone->hasCollisions(q));
+}
+
+TEST_F(RoboPlanSceneTest, TestCenterOfMassConstraint) {
+  std::shared_ptr<Scene> shared_scene = std::move(scene);
+  const Eigen::VectorXd q{{0.3, -1.2, 1.0, -0.4, 0.5, 0.1}};
+  const double inf = std::numeric_limits<double>::infinity();
+
+  // The Jacobian matches finite differences of the center of mass.
+  CenterOfMassConstraint free(shared_scene, "arm", Eigen::Vector3d::Constant(-inf),
+                              Eigen::Vector3d::Constant(inf));
+  Eigen::VectorXd error(3);
+  Eigen::MatrixXd jacobian(3, 6);
+  CenterOfMassConstraint pinned(shared_scene, "arm", Eigen::Vector3d::Zero(),
+                                Eigen::Vector3d::Zero());
+  pinned.computeErrorAndJacobian(q, error, jacobian);
+  const Eigen::Vector3d com = free.computeCenterOfMass(q);
+  EXPECT_TRUE(error.isApprox(com));
+  const double step = 1.0e-6;
+  for (int i = 0; i < 6; ++i) {
+    Eigen::VectorXd q_step = q;
+    q_step(i) += step;
+    EXPECT_LT(((free.computeCenterOfMass(q_step) - com) / step - jacobian.col(i)).norm(), 1.0e-5);
+  }
+  EXPECT_TRUE(free.satisfies(q));
+  EXPECT_FALSE(pinned.satisfies(q));
+
+  // Projection brings the center of mass into a box it starts outside of.
+  const Eigen::Vector3d lower(com.x() + 0.05, -inf, -inf);
+  const Eigen::Vector3d upper(com.x() + 0.10, inf, inf);
+  auto constraint = std::make_shared<CenterOfMassConstraint>(shared_scene, "arm", lower, upper);
+  EXPECT_FALSE(constraint->satisfies(q));
+  ConstraintProjector projector(shared_scene, "arm", {constraint});
+  Eigen::VectorXd q_projected = q;
+  ASSERT_TRUE(projector.project(q_projected));
+  EXPECT_TRUE(constraint->satisfies(q_projected));
 }
 
 TEST_F(RoboPlanSceneTest, TestAddGeometryWithUnknownAllowedBodyLeavesSceneUnchanged) {

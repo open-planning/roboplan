@@ -553,6 +553,15 @@ void init_core_constraints(nanobind::module_& m) {
                    "The orientation residual norm, in radians, below which the constraint is "
                    "satisfied.");
 
+  nanobind::class_<CenterOfMassConstraint, Constraint>(
+      m, "CenterOfMassConstraint",
+      "Constrains the robot's center of mass to an axis-aligned box in the world frame.")
+      .def(nanobind::init<const std::shared_ptr<Scene>, const std::string&, const Eigen::Vector3d&,
+                          const Eigen::Vector3d&, double>(),
+           "scene"_a, "group_name"_a, "lower_bounds"_a, "upper_bounds"_a, "tolerance"_a = 1.0e-3)
+      .def("computeCenterOfMass", &CenterOfMassConstraint::computeCenterOfMass,
+           "Computes the world-frame center of mass at a configuration.", "q"_a);
+
   nanobind::class_<ConstraintProjectorOptions>(m, "ConstraintProjectorOptions",
                                                "Options struct for constraint projection.")
       .def(nanobind::init<double, size_t, double, double, double>(), "path_step_size"_a = 0.1,

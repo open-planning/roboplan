@@ -222,6 +222,42 @@ private:
   Eigen::MatrixXd reference_jacobian_;
 };
 
+/// @brief Constrains the robot's center of mass to an axis-aligned box in the world frame.
+/// @details Bounding only x and y over the support polygon keeps a legged robot statically
+/// balanced. Objects attached to the scene do not contribute mass.
+class CenterOfMassConstraint : public Constraint {
+public:
+  /// @brief Constructor.
+  /// @param scene The scene whose model the constraint is evaluated on.
+  /// @param group_name The joint group that is allowed to move to satisfy the constraint.
+  /// @param lower_bounds The lower bounds on the world-frame center of mass.
+  /// @param upper_bounds The upper bounds on the world-frame center of mass.
+  /// @param tolerance The residual norm, in meters, below which the constraint is satisfied.
+  CenterOfMassConstraint(const std::shared_ptr<Scene> scene, const std::string& group_name,
+                         const Eigen::Vector3d& lower_bounds, const Eigen::Vector3d& upper_bounds,
+                         double tolerance = 1.0e-3);
+
+  size_t dimension() const override { return 3; }
+  const std::string& getGroupName() const override { return group_name_; }
+  Eigen::VectorXd computeError(const Eigen::VectorXd& q) override;
+  void computeErrorAndJacobian(const Eigen::VectorXd& q, Eigen::Ref<Eigen::VectorXd> error,
+                               Eigen::Ref<Eigen::MatrixXd> jacobian) override;
+  bool satisfiesResidual(const Eigen::Ref<const Eigen::VectorXd>& error,
+                         double tolerance_scale = 1.0) const override;
+
+  /// @brief Computes the world-frame center of mass at a configuration.
+  Eigen::Vector3d computeCenterOfMass(const Eigen::VectorXd& q);
+
+private:
+  std::shared_ptr<Scene> scene_;
+  std::string group_name_;
+  Eigen::Vector3d lower_bounds_;
+  Eigen::Vector3d upper_bounds_;
+  double tolerance_;
+  Eigen::VectorXi v_indices_;
+  pinocchio::Data data_;
+};
+
 /// @brief Options struct for constraint projection.
 struct ConstraintProjectorOptions {
   /// @brief The configuration-space step size taken between projections.

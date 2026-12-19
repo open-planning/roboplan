@@ -4,6 +4,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include <pinocchio/spatial/explog.hpp>
+
 #include <roboplan/core/scene_utils.hpp>
 
 namespace roboplan {
@@ -132,7 +134,8 @@ makeJointGroupInfo(const pinocchio::Model& model, const std::vector<std::string>
     if (it == kPinocchioJointTypeMap.end()) {
       return tl::make_unexpected("Unsupported Pinocchio joint type: '" + joint.shortname() + "'");
     }
-    if (it->second == JointType::CONTINUOUS || it->second == JointType::PLANAR) {
+    if (it->second == JointType::CONTINUOUS || it->second == JointType::PLANAR ||
+        it->second == JointType::FLOATING) {
       num_joints_with_continuous_dofs += 1;
     }
   }
@@ -166,7 +169,8 @@ createDefaultJointGroupInfo(const pinocchio::Model& model) {
     }
     const auto joint_type = it->second;
 
-    if (joint_type == JointType::CONTINUOUS || joint_type == JointType::PLANAR) {
+    if (joint_type == JointType::CONTINUOUS || joint_type == JointType::PLANAR ||
+        joint_type == JointType::FLOATING) {
       default_group_has_continuous_dofs = true;
       default_group_num_continuous_dofs += 1;
     }
@@ -247,8 +251,16 @@ collapseContinuousJointPositions(const Scene& scene, const std::string& group_na
       orig_nq += 4;
       collapsed_nq += 3;
       break;
+    case JointType::FLOATING:
+      // The quaternion becomes a rotation vector.
+      q_collapsed.segment<3>(collapsed_nq) = q_orig.segment<3>(orig_nq);
+      q_collapsed.segment<3>(collapsed_nq + 3) = pinocchio::log3(
+          Eigen::Quaterniond(q_orig.segment<4>(orig_nq + 3)).normalized().toRotationMatrix());
+      orig_nq += 7;
+      collapsed_nq += 6;
+      break;
     default:
-      throw std::runtime_error("Floating and unknown joints not supported.");
+      throw std::runtime_error("Unknown joints not supported.");
     }
   }
 
@@ -311,8 +323,15 @@ expandContinuousJointPositions(const Scene& scene, const std::string& group_name
       orig_nq += 3;
       expanded_nq += 4;
       break;
+    case JointType::FLOATING:
+      q_expanded.segment<3>(expanded_nq) = q_orig.segment<3>(orig_nq);
+      q_expanded.segment<4>(expanded_nq + 3) =
+          Eigen::Quaterniond(pinocchio::exp3(q_orig.segment<3>(orig_nq + 3))).coeffs();
+      orig_nq += 6;
+      expanded_nq += 7;
+      break;
     default:
-      throw std::runtime_error("Floating and unknown joints not supported.");
+      throw std::runtime_error("Unknown joints not supported.");
     }
   }
 
