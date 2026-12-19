@@ -1,0 +1,1 @@
+These files were copied from the [`unitree_g1`](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1) model in MuJoCo Menagerie, commit hash `bf756430b615819654b640f321c71ba5c3ebeef8`.
