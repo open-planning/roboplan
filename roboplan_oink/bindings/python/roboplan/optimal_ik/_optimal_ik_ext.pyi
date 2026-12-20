@@ -454,6 +454,22 @@ class RelativePoseConstraint(Constraints):
     @orientation_tolerance.setter
     def orientation_tolerance(self, arg: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')], /) -> None: ...
 
+class SupportPolygonConstraint(Constraints):
+    """
+    Constraint that keeps the center of mass over a support polygon on flat ground.
+    """
+
+    def __init__(self, oink: Oink, contact_points: Annotated[NDArray[numpy.float64], dict(shape=(None, 2), order='F')], margin: float = 0.0, gain: float = 1.0) -> None:
+        """
+        Create a support polygon constraint.
+
+        Args:
+            oink: The Oink solver this constraint will be used with.
+            contact_points: World-frame xy positions of the contact points, one per row.
+            margin: Distance (meters) to shrink the polygon inward by.
+            gain: Fraction of the excess to remove per step (0 < gain <= 1).
+        """
+
 class Barrier:
     """Abstract base class for Control Barrier Functions."""
 

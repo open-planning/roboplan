@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """
-Whole-body planning for a humanoid with a floating base.
+Whole-body planning for a Unitree G1 humanoid with a floating base.
 
-The Unitree G1 reaches with its left hand around a bar while standing: whole-body IK finds the
-reaching posture, then RRT-Connect plans across all 35 degrees of freedom, base included. Both
-keep the feet where they are and the center of mass over them.
+The robot reaches with its left hand around a bar while standing: whole-body IK finds the
+reaching posture, then RRT-Connect plans across all 35 degrees of freedom, base included.
+Both the IK solver and RRT planner keep the feet still and constrainthe center of mass over
+the support polygon of the feet.
 """
 
 import tempfile
+import threading
 import time
 
 import numpy as np
 import pinocchio as pin
 import tyro
 import yaml
+from pinocchio.visualize import ViserVisualizer
 
 from roboplan.core import (
     Box,
@@ -26,7 +29,6 @@ from roboplan.core import (
     PathShortcuttingOptions,
     PoseConstraint,
     Scene,
-    hasCollisionsAlongPath,
     loadJointLimitsConfig,
     loadMjcfModel,
 )
@@ -41,6 +43,7 @@ from roboplan.optimal_ik import (
     IterativeSolveOptions,
     Oink,
     PositionLimit,
+    SupportPolygonConstraint,
 )
 from roboplan.rrt import RRT, RRTOptions
 from roboplan.toppra import PathParameterizerTOPPRA, SplineFittingMode, TOPPRAOptions
@@ -62,8 +65,17 @@ REACH_VARIATION = np.array([0.05, 0.1, 0.1])
 BAR_SIZE = (0.03, 0.4, 0.03)
 BAR_XYZ = (0.3, 0.2, 0.74)
 
-# How far the center of mass may stray from the middle of the feet, in x and y.
-COM_MARGIN = np.array([0.05, 0.08])
+# The corners of each sole in its foot frame, and how far inside the support polygon they span
+# the center of mass must stay.
+SOLE_CORNERS = np.array(
+    [
+        [-0.05, 0.025, -0.03],
+        [-0.05, -0.025, -0.03],
+        [0.12, 0.03, -0.03],
+        [0.12, -0.03, -0.03],
+    ]
+)
+COM_MARGIN = 0.02
 
 # How far the torso, which carries the head, may roll and pitch, in radians.
 TORSO_TILT = 0.7
@@ -77,7 +89,6 @@ MAX_BASE_ACCELERATION = [1.0, 1.0, 1.0, 2.0, 2.0, 2.0]
 def main(
     max_planning_time: float = 20.0,
     rng_seed: int = 1337,
-    visualize: bool = True,
     host: str = "localhost",
     port: str = "8000",
 ):
@@ -87,7 +98,6 @@ def main(
     Parameters:
         max_planning_time: The maximum time (in seconds) for the RRT search.
         rng_seed: The seed for the planner's random number generator.
-        visualize: Whether to play the trajectory back in the ViserVisualizer.
         host: The host for the ViserVisualizer.
         port: The port for the ViserVisualizer.
     """
@@ -132,24 +142,30 @@ def main(
 
     feet_tforms = [scene.forwardKinematics(q_start, foot) for foot in FEET]
     feet_middle = np.mean([tform[:2, 3] for tform in feet_tforms], axis=0)
+    contact_points = np.vstack(
+        [
+            (SOLE_CORNERS @ tform[:3, :3].T + tform[:3, 3])[:, :2]
+            for tform in feet_tforms
+        ]
+    )
     hand_start = scene.forwardKinematics(q_start, HAND)
     torso_tform = scene.forwardKinematics(q_start, TORSO)
 
-    # Whole-body IK: the feet and the center of mass come first, then the hand, then posture.
+    # Whole-body IK: the feet and the hand must be reached with the center of mass over the feet,
+    # preferably near their middle, and posture comes last.
     oink = Oink(scene, "")
+    hand_task = FrameTask(
+        oink,
+        scene,
+        CartesianConfiguration("", HAND, hand_start),
+        FrameTaskOptions(orientation_cost=0.0),
+    )
     tasks = [
         FrameTask(
             oink, scene, CartesianConfiguration("", foot, tform), FrameTaskOptions()
         )
         for foot, tform in zip(FEET, feet_tforms)
-    ]
-    tasks.append(
-        CenterOfMassTask(
-            oink,
-            np.array([*feet_middle, 0.0]),
-            CenterOfMassTaskOptions(cost=np.array([1.0, 1.0, 0.0]), tolerance=0.01),
-        )
-    )
+    ] + [hand_task]
     posture_weights = np.full(scene.getJointGroupInfo("").v_indices.size, 1.0e-3)
     posture_weights[:6] = 0.0
     posture = ConfigurationTask(
@@ -158,6 +174,15 @@ def main(
         posture_weights,
         ConfigurationTaskOptions(priority=2, task_gain=0.1),
     )
+    com_task = CenterOfMassTask(
+        oink,
+        np.array([*feet_middle, 0.0]),
+        CenterOfMassTaskOptions(cost=np.array([1.0, 1.0, 0.0])),
+    )
+    ik_constraints = [
+        PositionLimit(oink, 1.0, max_pullback=0.1),
+        SupportPolygonConstraint(oink, contact_points, COM_MARGIN),
+    ]
     ik_options = IterativeSolveOptions()
     ik_options.max_iters = 300
     ik_options.max_time = 1.0
@@ -169,19 +194,21 @@ def main(
         PoseConstraint(scene, "", foot, -fixed, fixed, tform)
         for foot, tform in zip(FEET, feet_tforms)
     ]
-    com_constraint = CenterOfMassConstraint(
-        scene,
-        "",
-        np.array([*(feet_middle - COM_MARGIN), -np.inf]),
-        np.array([*(feet_middle + COM_MARGIN), np.inf]),
-    )
+    com_constraint = CenterOfMassConstraint(scene, "", contact_points, COM_MARGIN)
     constraints.append(com_constraint)
     tilt = np.array([np.inf, np.inf, np.inf, TORSO_TILT, TORSO_TILT, np.inf])
     constraints.append(PoseConstraint(scene, "", TORSO, -tilt, tilt, torso_tform))
     projection = ConstraintProjectorOptions(path_step_size=0.05)
-    projector = ConstraintProjector(scene, "", constraints, projection)
-    goal_projection = ConstraintProjectorOptions(max_iters=500)
-    q_start = projector.project(q_start)
+    hand_fixed = np.array([0.0, 0.0, 0.0, np.inf, np.inf, np.inf])
+    hand_constraint = PoseConstraint(scene, "", HAND, -hand_fixed, hand_fixed)
+    # The goal also holds the hand at its target, which the path must not.
+    goal_projector = ConstraintProjector(
+        scene,
+        "",
+        constraints + [hand_constraint],
+        ConstraintProjectorOptions(max_iters=500),
+    )
+    q_start = ConstraintProjector(scene, "", constraints, projection).project(q_start)
     start = JointConfiguration()
     start.positions = q_start
 
@@ -190,7 +217,7 @@ def main(
         RRTOptions(
             max_planning_time=max_planning_time,
             max_connection_distance=1.0,
-            collision_check_step_size=0.02,
+            collision_check_step_size=0.01,
             rrt_connect=True,
             constraint_projection=projection,
         ),
@@ -198,66 +225,55 @@ def main(
     rrt.setRngSeed(rng_seed)
     shortcutter = PathShortcutter(
         scene,
-        PathShortcuttingOptions(max_step_size=0.02, constraint_projection=projection),
+        PathShortcuttingOptions(max_step_size=0.01, constraint_projection=projection),
     )
+    # The base's velocities and accelerations are limited and reported in its own frame.
+    toppra = PathParameterizerTOPPRA(scene, "")
+    toppra_options = TOPPRAOptions(dt=0.01, mode=SplineFittingMode.Adaptive)
 
-    if visualize:
-        from pinocchio.visualize import ViserVisualizer
+    model = pin.buildModelFromMJCF(MJCF_PATH)
+    collision_model = pin.buildGeomFromMJCF(
+        model, MJCF_PATH, pin.GeometryType.COLLISION
+    )
+    visual_model = pin.buildGeomFromMJCF(model, MJCF_PATH, pin.GeometryType.VISUAL)
+    viz = ViserVisualizer(model, collision_model, visual_model)
+    viz.initViewer(open=True, loadModel=True, host=host, port=port)
+    viz.viewer.scene.add_box(
+        "/bar", dimensions=BAR_SIZE, position=BAR_XYZ, color=(204, 102, 51)
+    )
+    plan_button = viz.viewer.gui.add_button("Plan next reach")
+    plan_requested = threading.Event()
+    plan_button.on_click(lambda _: plan_requested.set())
 
-        model = pin.buildModelFromMJCF(MJCF_PATH)
-        collision_model = pin.buildGeomFromMJCF(
-            model, MJCF_PATH, pin.GeometryType.COLLISION
-        )
-        visual_model = pin.buildGeomFromMJCF(model, MJCF_PATH, pin.GeometryType.VISUAL)
-        viz = ViserVisualizer(model, collision_model, visual_model)
-        viz.initViewer(open=True, loadModel=True, host=host, port=port)
-        viz.viewer.scene.add_box(
-            "/bar", dimensions=BAR_SIZE, position=BAR_XYZ, color=(204, 102, 51)
-        )
-
-    # The first reach is the nominal one; with a viewer, the target then moves between runs.
+    # The first reach is the nominal one; the target then moves on every button click.
     rng = np.random.default_rng(rng_seed)
     reach = REACH
     while True:
+        plan_button.disabled = True
         hand_tform = hand_start.copy()
         hand_tform[:3, 3] += reach
         reach = REACH + rng.uniform(-REACH_VARIATION, REACH_VARIATION)
-        if visualize:
-            viz.viewer.scene.add_icosphere(
-                "/target", radius=0.02, position=hand_tform[:3, 3], color=(0, 200, 0)
-            )
-
-        hand_task = FrameTask(
-            oink,
-            scene,
-            CartesianConfiguration("", HAND, hand_tform),
-            FrameTaskOptions(orientation_cost=0.0),
+        viz.viewer.scene.add_icosphere(
+            "/target", radius=0.02, position=hand_tform[:3, 3], color=(0, 200, 0)
         )
+
+        hand_task.setTargetFrameTransform(hand_tform)
         try:
             tic = time.perf_counter()
             q_goal = oink.solveIterativeIk(
                 q_start,
-                [*tasks, hand_task],
-                [posture],
-                [PositionLimit(oink, 1.0, max_pullback=0.1)],
+                tasks,
+                [com_task, posture],
+                ik_constraints,
                 [],
                 ik_options,
             )
             print(f"Whole-body IK took {1e3 * (time.perf_counter() - tic):.1f} ms.")
             # Pull the goal onto the constraints with the hand held at its target.
-            hand_fixed = np.array([0.0, 0.0, 0.0, np.inf, np.inf, np.inf])
-            hand_constraint = PoseConstraint(
-                scene, "", HAND, -hand_fixed, hand_fixed, hand_tform
-            )
-            q_goal = ConstraintProjector(
-                scene, "", [*constraints, hand_constraint], goal_projection
-            ).project(q_goal)
+            hand_constraint.tform = hand_tform
+            q_goal = goal_projector.project(q_goal)
             if q_goal is None:
                 raise RuntimeError("The goal does not project onto the constraints.")
-            blocked = hasCollisionsAlongPath(scene, q_start, q_goal, 0.01)
-            print(
-                f"The straight line to the goal is {'blocked' if blocked else 'free'}."
-            )
 
             goal = JointConfiguration()
             goal.positions = q_goal
@@ -274,14 +290,9 @@ def main(
                 f" {len(path.positions)} waypoints."
             )
 
-            # The base's velocities and accelerations are limited and reported in its own frame.
-            trajectory = PathParameterizerTOPPRA(scene, "").generate(
-                path, TOPPRAOptions(dt=0.01, mode=SplineFittingMode.Adaptive)
-            )
+            trajectory = toppra.generate(path, toppra_options)
         except RuntimeError as error:
-            if not visualize:
-                raise
-            print(f"Skipping this target: {error}")
+            print(f"Skipping this target: {error}\n")
             continue
 
         foot_drift = max(
@@ -293,26 +304,25 @@ def main(
             np.max(np.abs(com_constraint.computeCenterOfMass(q)[:2] - feet_middle))
             for q in trajectory.positions
         )
-        num_collisions = sum(scene.hasCollisions(q) for q in trajectory.positions)
         hand_error = np.linalg.norm(
             scene.forwardKinematics(trajectory.positions[-1], HAND)[:3, 3]
             - hand_tform[:3, 3]
         )
         print(
-            f"Trajectory lasts {trajectory.times[-1]:.2f} s with {num_collisions} states in"
-            f" collision. The feet move at most {1e3 * foot_drift:.1f} mm, the center of mass"
-            f" strays at most {1e3 * com_drift:.0f} mm from the middle of the feet, and the hand"
-            f" ends {1e3 * hand_error:.1f} mm from its target."
+            f"Trajectory lasts {trajectory.times[-1]:.2f} s. The feet move at most"
+            f" {1e3 * foot_drift:.1f} mm, the center of mass strays at most"
+            f" {1e3 * com_drift:.0f} mm from the middle of the feet, and the hand ends"
+            f" {1e3 * hand_error:.1f} mm from its target.\n"
         )
-        if not visualize:
-            return
 
         visualizeJointTrajectory(viz, scene, trajectory, [HAND], (0, 100, 200))
-        for _ in range(2):
-            for q in trajectory.positions:
-                viz.display(q)
-                time.sleep(0.01)
-            time.sleep(1.0)
+        for q in trajectory.positions:
+            viz.display(q)
+            time.sleep(0.01)
+
+        plan_button.disabled = False
+        plan_requested.clear()
+        plan_requested.wait()
 
 
 if __name__ == "__main__":

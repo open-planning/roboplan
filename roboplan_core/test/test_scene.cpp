@@ -712,6 +712,26 @@ TEST_F(RoboPlanSceneTest, TestCenterOfMassConstraint) {
   Eigen::VectorXd q_projected = q;
   ASSERT_TRUE(projector.project(q_projected));
   EXPECT_TRUE(constraint->satisfies(q_projected));
+
+  // The support polygon is the convex hull of the contact points, shrunk by the margin.
+  Eigen::MatrixX2d contact_points(5, 2);
+  contact_points << 0.0, 0.0, 1.0, 0.0, 0.5, 0.5, 1.0, 1.0, 0.0, 1.0;
+  const auto [A, b] = computeSupportPolygon(contact_points, 0.1);
+  ASSERT_EQ(b.size(), 4);
+  EXPECT_TRUE((A * Eigen::Vector2d(0.5, 0.5) - b).isApprox(Eigen::Vector4d::Constant(-0.4)));
+  EXPECT_THROW(computeSupportPolygon(contact_points.topRows(2)), std::runtime_error);
+
+  // Projection brings the center of mass into a polygon it starts outside of.
+  contact_points.resize(3, 2);
+  contact_points << 0.04, -0.1, 0.04, 0.1, 0.3, 0.0;
+  contact_points.rowwise() += com.head<2>().transpose();
+  auto polygon_constraint =
+      std::make_shared<CenterOfMassConstraint>(shared_scene, "arm", contact_points, 0.01);
+  EXPECT_FALSE(polygon_constraint->satisfies(q));
+  ConstraintProjector polygon_projector(shared_scene, "arm", {polygon_constraint});
+  q_projected = q;
+  ASSERT_TRUE(polygon_projector.project(q_projected));
+  EXPECT_GE(polygon_constraint->computeCenterOfMass(q_projected).x(), com.x() + 0.05 - 1.0e-3);
 }
 
 TEST_F(RoboPlanSceneTest, TestAddGeometryWithUnknownAllowedBodyLeavesSceneUnchanged) {

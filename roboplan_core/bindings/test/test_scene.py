@@ -10,7 +10,6 @@ import pytest
 
 from roboplan.core import (
     Box,
-    CenterOfMassConstraint,
     Cylinder,
     JointType,
     Mesh,
@@ -696,11 +695,3 @@ def test_floating_root_joint() -> None:
     assert q.size == 7 + 2 + 1
     assert scene.isValidConfiguration(q)
     assert scene.getJointGroupInfo("").v_indices.size == 6 + 1 + 1
-
-
-def test_center_of_mass_constraint(test_scene: Scene) -> None:
-    q = np.array([0.5, -1.0, 1.0, 0.3, -0.4, 0.2])
-    constraint = CenterOfMassConstraint(
-        test_scene, "arm", np.full(3, -np.inf), np.full(3, np.inf)
-    )
-    assert constraint.computeCenterOfMass(q).shape == (3,)

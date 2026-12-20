@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Dense>
@@ -137,6 +138,9 @@ public:
   /// @brief Gets the pose of the region frame relative to the reference frame.
   Eigen::Matrix4d getTransform() const { return region_tform_.toHomogeneousMatrix(); }
 
+  /// @brief Sets the pose of the region frame relative to the reference frame.
+  void setTransform(const Eigen::Matrix4d& tform) { region_tform_ = pinocchio::SE3(tform); }
+
   /// @brief Gets the position residual norm, in meters, below which the constraint is satisfied.
   double getPositionTolerance() const { return position_tolerance_; }
 
@@ -222,9 +226,16 @@ private:
   Eigen::MatrixXd reference_jacobian_;
 };
 
-/// @brief Constrains the robot's center of mass to an axis-aligned box in the world frame.
-/// @details Bounding only x and y over the support polygon keeps a legged robot statically
-/// balanced. Objects attached to the scene do not contribute mass.
+/// @brief Computes the support polygon of contact points on flat ground.
+/// @param contact_points The world-frame xy positions of the contact points, one per row.
+/// @param margin The distance, in meters, to shrink the polygon inward by.
+/// @return The half-planes A * p <= b bounding the convex hull of the points, with unit-norm rows.
+std::pair<Eigen::MatrixX2d, Eigen::VectorXd>
+computeSupportPolygon(const Eigen::MatrixX2d& contact_points, double margin = 0.0);
+
+/// @brief Constrains the robot's center of mass to a world-frame box or support polygon.
+/// @details Keeping the center of mass over the support polygon keeps a legged robot statically
+/// balanced on flat ground. Objects attached to the scene do not contribute mass.
 class CenterOfMassConstraint : public Constraint {
 public:
   /// @brief Constructor.
@@ -237,7 +248,12 @@ public:
                          const Eigen::Vector3d& lower_bounds, const Eigen::Vector3d& upper_bounds,
                          double tolerance = 1.0e-3);
 
-  size_t dimension() const override { return 3; }
+  /// @brief Constructor for a support polygon; see computeSupportPolygon().
+  CenterOfMassConstraint(const std::shared_ptr<Scene> scene, const std::string& group_name,
+                         const Eigen::MatrixX2d& contact_points, double margin = 0.0,
+                         double tolerance = 1.0e-3);
+
+  size_t dimension() const override { return 3 + polygon_b_.size(); }
   const std::string& getGroupName() const override { return group_name_; }
   Eigen::VectorXd computeError(const Eigen::VectorXd& q) override;
   void computeErrorAndJacobian(const Eigen::VectorXd& q, Eigen::Ref<Eigen::VectorXd> error,
@@ -253,6 +269,8 @@ private:
   std::string group_name_;
   Eigen::Vector3d lower_bounds_;
   Eigen::Vector3d upper_bounds_;
+  Eigen::MatrixX2d polygon_A_;
+  Eigen::VectorXd polygon_b_;
   double tolerance_;
   Eigen::VectorXi v_indices_;
   pinocchio::Data data_;

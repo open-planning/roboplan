@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -164,6 +165,62 @@ void PoseConstraint::updateKinematics(const Eigen::VectorXd& q, bool with_jacobi
       (region_rotation.transpose() * group_jacobian.bottomRows<3>());
 }
 
+std::pair<Eigen::MatrixX2d, Eigen::VectorXd>
+computeSupportPolygon(const Eigen::MatrixX2d& contact_points, double margin) {
+  if (margin < 0.0) {
+    throw std::runtime_error("Could not compute support polygon: margin must not be negative.");
+  }
+
+  // Counterclockwise convex hull, by Andrew's monotone chain.
+  std::vector<Eigen::Vector2d> points;
+  for (Eigen::Index idx = 0; idx < contact_points.rows(); ++idx) {
+    points.emplace_back(contact_points.row(idx));
+  }
+  std::sort(points.begin(), points.end(), [](const auto& a, const auto& b) {
+    return a.x() < b.x() || (a.x() == b.x() && a.y() < b.y());
+  });
+  const auto cross = [](const Eigen::Vector2d& a, const Eigen::Vector2d& b) {
+    return a.x() * b.y() - a.y() * b.x();
+  };
+  std::vector<Eigen::Vector2d> hull;
+  for (int pass = 0; pass < 2 && !points.empty(); ++pass) {
+    const size_t start = hull.size();
+    for (const auto& point : points) {
+      while (hull.size() >= start + 2 &&
+             cross(hull.back() - hull[hull.size() - 2], point - hull.back()) <= 0.0) {
+        hull.pop_back();
+      }
+      hull.push_back(point);
+    }
+    hull.pop_back();
+    std::reverse(points.begin(), points.end());
+  }
+  if (hull.size() < 3) {
+    throw std::runtime_error("Could not compute support polygon: need at least 3 contact points "
+                             "that are not collinear.");
+  }
+
+  // One half-plane per edge, with the normal pointing out of the polygon.
+  Eigen::MatrixX2d A(hull.size(), 2);
+  Eigen::VectorXd b(hull.size());
+  for (size_t idx = 0; idx < hull.size(); ++idx) {
+    const Eigen::Vector2d edge = (hull[(idx + 1) % hull.size()] - hull[idx]).normalized();
+    A.row(idx) << edge.y(), -edge.x();
+    b(idx) = A.row(idx).dot(hull[idx]) - margin;
+  }
+  return {A, b};
+}
+
+CenterOfMassConstraint::CenterOfMassConstraint(const std::shared_ptr<Scene> scene,
+                                               const std::string& group_name,
+                                               const Eigen::MatrixX2d& contact_points,
+                                               double margin, double tolerance)
+    : CenterOfMassConstraint(
+          scene, group_name, Eigen::Vector3d::Constant(-std::numeric_limits<double>::infinity()),
+          Eigen::Vector3d::Constant(std::numeric_limits<double>::infinity()), tolerance) {
+  std::tie(polygon_A_, polygon_b_) = computeSupportPolygon(contact_points, margin);
+}
+
 CenterOfMassConstraint::CenterOfMassConstraint(const std::shared_ptr<Scene> scene,
                                                const std::string& group_name,
                                                const Eigen::Vector3d& lower_bounds,
@@ -193,15 +250,21 @@ Eigen::Vector3d CenterOfMassConstraint::computeCenterOfMass(const Eigen::VectorX
 
 Eigen::VectorXd CenterOfMassConstraint::computeError(const Eigen::VectorXd& q) {
   const Eigen::Vector3d com = computeCenterOfMass(q);
-  return com - com.cwiseMax(lower_bounds_).cwiseMin(upper_bounds_);
+  Eigen::VectorXd error(dimension());
+  error.head<3>() = com - com.cwiseMax(lower_bounds_).cwiseMin(upper_bounds_);
+  error.tail(polygon_b_.size()) = (polygon_A_ * com.head<2>() - polygon_b_).cwiseMax(0.0);
+  return error;
 }
 
 void CenterOfMassConstraint::computeErrorAndJacobian(const Eigen::VectorXd& q,
                                                      Eigen::Ref<Eigen::VectorXd> error,
                                                      Eigen::Ref<Eigen::MatrixXd> jacobian) {
   const auto& com_jacobian = pinocchio::jacobianCenterOfMass(scene_->getModel(), data_, q);
-  error = data_.com[0] - data_.com[0].cwiseMax(lower_bounds_).cwiseMin(upper_bounds_);
-  jacobian = com_jacobian(Eigen::placeholders::all, v_indices_);
+  const Eigen::Vector3d& com = data_.com[0];
+  error.head<3>() = com - com.cwiseMax(lower_bounds_).cwiseMin(upper_bounds_);
+  error.tail(polygon_b_.size()) = (polygon_A_ * com.head<2>() - polygon_b_).cwiseMax(0.0);
+  jacobian.topRows<3>() = com_jacobian(Eigen::placeholders::all, v_indices_);
+  jacobian.bottomRows(polygon_b_.size()) = polygon_A_ * jacobian.topRows<2>();
 }
 
 bool CenterOfMassConstraint::satisfiesResidual(const Eigen::Ref<const Eigen::VectorXd>& error,
