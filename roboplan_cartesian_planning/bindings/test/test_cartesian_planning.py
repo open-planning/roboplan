@@ -29,7 +29,9 @@ def fr3_scene() -> Scene:
         xacro.process_file(models_dir / "fr3.urdf").toxml(), [get_package_share_dir()]
     )
     scene = Scene("fr3", description)
-    scene.importJointLimitsFromConfig(loadJointLimitsConfig(models_dir / "fr3_config.yaml"))
+    scene.importJointLimitsFromConfig(
+        loadJointLimitsConfig(models_dir / "fr3_config.yaml")
+    )
     scene.importSrdf(xacro.process_file(models_dir / "fr3.srdf").toxml())
     return scene
 
@@ -38,7 +40,9 @@ def test_line_near_wrist_singularity_stays_on_line(fr3_scene: Scene) -> None:
     # Joint 6 starts 0.17 rad from pi, where the axes of joints 5 and 7 line up. Iterating past
     # the tolerance on each sample used to let the arm swing far in joint space here, so the
     # interpolated trajectory left the commanded line by several times the position tolerance.
-    q_start = np.array([0.572612, 0.076002, 0.278222, -1.772891, 0.287057, 3.314966, 0.708104])
+    q_start = np.array(
+        [0.572612, 0.076002, 0.278222, -1.772891, 0.287057, 3.314966, 0.708104]
+    )
     q_full = fr3_scene.toFullJointPositions(GROUP, q_start)
     start = fr3_scene.forwardKinematics(q_full, TIP, BASE)
     goal = start.copy()
@@ -55,6 +59,11 @@ def test_line_near_wrist_singularity_stays_on_line(fr3_scene: Scene) -> None:
 
     line = (goal[:3, 3] - start[:3, 3]) / np.linalg.norm(goal[:3, 3] - start[:3, 3])
     for q in trajectory.positions:
-        tip = fr3_scene.forwardKinematics(fr3_scene.toFullJointPositions(GROUP, q), TIP, BASE)
+        tip = fr3_scene.forwardKinematics(
+            fr3_scene.toFullJointPositions(GROUP, q), TIP, BASE
+        )
         offset = tip[:3, 3] - start[:3, 3]
-        assert np.linalg.norm(offset - np.dot(offset, line) * line) <= 2.0 * POSITION_TOLERANCE
+        assert (
+            np.linalg.norm(offset - np.dot(offset, line) * line)
+            <= 2.0 * POSITION_TOLERANCE
+        )
