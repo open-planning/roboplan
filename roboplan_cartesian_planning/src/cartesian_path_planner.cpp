@@ -469,10 +469,11 @@ CartesianPathPlanner::resolvePath(const CartesianPath& path, const Eigen::Vector
   }
 
   // Each sample is solved to convergence rather than tracked by a single step, so the robot never
-  // trails the reference and no throttling or lag-recovery is needed. The solve keeps iterating
-  // past the path tolerance until the error plateaus, so the resolved path is shaped by the
-  // commanded motion rather than by residual IK error. A random restart would break the path's
-  // continuity, so none are allowed.
+  // trails the reference and no throttling or lag-recovery is needed. The solve returns as soon as
+  // the sample is within tolerance: the samples are dense, and iterating further only lets a
+  // redundant arm drift far in joint space for a negligible gain, which near a singularity makes
+  // the interpolated path leave the line. A random restart would break the path's continuity, so
+  // none are allowed.
   std::vector<std::shared_ptr<Task>> tracking_tasks;
   for (const auto& reference : resolved.references) {
     tracking_tasks.push_back(reference.task);
@@ -482,7 +483,7 @@ CartesianPathPlanner::resolvePath(const CartesianPath& path, const Eigen::Vector
   ik_options.max_time = std::numeric_limits<double>::infinity();
   ik_options.max_restarts = 0;
   ik_options.regularization = options_.regularization;
-  ik_options.fast_return = false;
+  ik_options.fast_return = true;
 
   Eigen::VectorXd q = q_start_full;
   for (const double s : resolved.parameters) {
