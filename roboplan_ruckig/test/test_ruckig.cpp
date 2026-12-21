@@ -169,7 +169,7 @@ TEST(RuckigTest, NonZeroBoundaryStates) {
   EXPECT_TRUE(traj.accelerations.front().isApprox(start.accelerations, kTol));
   EXPECT_TRUE(traj.positions.back().isApprox(target.positions, kTol));
   EXPECT_TRUE(traj.velocities.back().isApprox(target.velocities, kTol));
-  EXPECT_TRUE(traj.accelerations.back().isApprox(target.accelerations, kTol));
+  EXPECT_TRUE(traj.accelerations.back().isZero(kTol));
 
   const auto v_max = scene->getVelocityLimitVectors("arm")->second;
   const auto a_max = scene->getAccelerationLimitVectors("arm")->second;

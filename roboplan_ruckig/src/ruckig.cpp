@@ -84,8 +84,9 @@ std::string ruckigResultToString(ruckig::Result result) {
     return "Ruckig failed during execution time calculation";
   case ruckig::Result::ErrorSynchronizationCalculation:
     return "Ruckig failed during synchronization calculation";
+  default:
+    return "Ruckig error code " + std::to_string(static_cast<int>(result));
   }
-  return "Ruckig error code " + std::to_string(static_cast<int>(result));
 }
 
 tl::expected<void, std::string> validateOverrideVector(const Eigen::VectorXd& vec,
