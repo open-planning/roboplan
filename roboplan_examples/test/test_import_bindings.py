@@ -16,6 +16,7 @@ BINDINGS_MODULES = [
     "roboplan.filters",
     "roboplan.optimal_ik",
     "roboplan.rrt",
+    "roboplan.ruckig",
     "roboplan.simple_ik",
     "roboplan.toppra",
 ]

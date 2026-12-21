@@ -71,6 +71,8 @@ add_subdirectory("${ROBOPLAN_REPOSITORY_ROOT}/roboplan_oink" "roboplan_oink")
 add_subdirectory("${ROBOPLAN_REPOSITORY_ROOT}/roboplan_rrt" "roboplan_rrt")
 add_subdirectory("${ROBOPLAN_REPOSITORY_ROOT}/roboplan_toppra"
                  "roboplan_toppra")
+add_subdirectory("${ROBOPLAN_REPOSITORY_ROOT}/roboplan_ruckig"
+                 "roboplan_ruckig")
 add_subdirectory("${ROBOPLAN_REPOSITORY_ROOT}/roboplan_cartesian_planning"
                  "roboplan_cartesian_planning")
 if(ROBOPLAN_BUILD_EXAMPLES)

@@ -12,6 +12,7 @@ install(
            example_pick_and_place.py
            example_pick_and_place_mujoco.py
            example_rrt.py
+           example_ruckig.py
            example_scene.py
            example_teleop.py
            example_tiago_pro_handover.py

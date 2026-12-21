@@ -1,0 +1,42 @@
+[build-system]
+requires = [
+    "cmeel[build] >=0.56",
+    "nanobind >=1.3.2",
+    "roboplan-core ==0.9.0",
+]
+build-backend = "cmeel.build"
+
+[project]
+name = "roboplan-ruckig"
+version = "0.9.0"
+description = "Ruckig jerk-limited online and offline trajectory generation wrapper for RoboPlan."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10,<3.15"
+authors = [{ name = "Sebastian Castro", email = "sebas.a.castro@gmail.com" }]
+classifiers = ["License :: OSI Approved :: MIT License"]
+dependencies = ["roboplan-common ==0.9.0", "roboplan-core ==0.9.0"]
+
+[project.urls]
+Homepage = "https://github.com/open-planning/roboplan"
+
+[tool.pixi.package]
+publish = true
+
+[tool.pixi.package.build]
+backend = { name = "pixi-build-cmake", version = "*" }
+config = { extra-args = ["-DBUILD_PYTHON_BINDINGS=ON", "-DGENERATE_PYTHON_STUBS=OFF", "-DBUILD_TESTING=OFF"]}
+
+# Conda package "host dependencies"; dependencies required at both build-time and run-time
+[tool.pixi.package.host-dependencies]
+roboplan-core = { path = "../roboplan_core" }
+python = { workspace = true }
+nanobind = { workspace = true }
+gtest = { workspace = true }
+
+[tool.pixi.package.run-exports.weak]
+roboplan-ruckig = { pin-subpackage = true }
+
+[tool.cmeel]
+run-tests = false
+configure-args = ["-DBUILD_PYTHON_BINDINGS=ON", "-DGENERATE_PYTHON_STUBS=OFF"]

@@ -118,7 +118,7 @@ A closer look at RoboPlan and the frameworks with the most overlapping scope.
      - Task composer nodes (e.g., contact-check validation, smoothing)
      - Path simplification utilities
    * - Trajectory timing
-     - TOPP-RA with four path-fitting modes
+     - TOPP-RA with four path-fitting modes; Ruckig for online and offline jerk-limited point-to-point trajectories
      - TOTG and Ruckig adapters
      - TOTG, ISP, Ruckig
      - None — outputs geometric paths only

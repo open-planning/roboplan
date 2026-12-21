@@ -35,6 +35,7 @@ jobs:
               "roboplan_rrt",
               "roboplan_simple_ik",
               "roboplan_toppra",
+              "roboplan_ruckig",
               "roboplan_cartesian_planning",
           ]
           versions = {
@@ -216,6 +217,11 @@ jobs:
         with:
           package-dir: roboplan_toppra
           output-dir: wheelhouse
+      - name: Build roboplan-ruckig wheels
+        uses: pypa/cibuildwheel@v4.1.0
+        with:
+          package-dir: roboplan_ruckig
+          output-dir: wheelhouse
       - name: Build roboplan-cartesian-planning wheels
         uses: pypa/cibuildwheel@v4.1.0
         with:
@@ -227,7 +233,7 @@ jobs:
           CIBW_TEST_COMMAND: >-
             python -c "import roboplan.core; import roboplan.filters; import roboplan.example_models;
             import roboplan.simple_ik; import roboplan.optimal_ik; import roboplan.rrt;
-            import roboplan.toppra; import roboplan.cartesian_planning; print('roboplan imports ok')"
+            import roboplan.toppra; import roboplan.ruckig; import roboplan.cartesian_planning; print('roboplan imports ok')"
       - uses: actions/upload-artifact@v4
         with:
           name: python-distributions-${{ matrix.artifact }}
@@ -261,7 +267,7 @@ jobs:
           python -m pip install --upgrade build twine
           mkdir -p "$HOME/.config/pip" dist
           printf '[global]\nfind-links = %s/wheelhouse\n' "$PWD" > "$HOME/.config/pip/pip.conf"
-          for package in roboplan_common roboplan_core roboplan_example_models roboplan_oink roboplan_rrt roboplan_simple_ik roboplan_toppra roboplan_cartesian_planning roboplan; do
+          for package in roboplan_common roboplan_core roboplan_example_models roboplan_oink roboplan_rrt roboplan_simple_ik roboplan_toppra roboplan_ruckig roboplan_cartesian_planning roboplan; do
             python -m build --sdist --outdir dist "$package"
           done
           python -m twine check dist/*.tar.gz

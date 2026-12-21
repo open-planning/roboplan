@@ -20,6 +20,7 @@
   <exec_depend>roboplan_examples</exec_depend>
   <exec_depend>roboplan_oink</exec_depend>
   <exec_depend>roboplan_rrt</exec_depend>
+  <exec_depend>roboplan_ruckig</exec_depend>
   <exec_depend>roboplan_simple_ik</exec_depend>
   <exec_depend>roboplan_toppra</exec_depend>
 

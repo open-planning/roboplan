@@ -58,6 +58,15 @@ TOPP-RA
     :members:
     :undoc-members:
 
+Ruckig
+------
+
+.. doxygennamespace:: roboplan
+    :project: roboplan_ruckig
+    :content-only:
+    :members:
+    :undoc-members:
+
 Cartesian Planning
 ------------------
 

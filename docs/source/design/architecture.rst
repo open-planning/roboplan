@@ -23,6 +23,7 @@ The diagram below shows the major components, the external libraries they build 
            OINK["OInK<br/>(roboplan.optimal_ik)"]
            RRT["RRT<br/>(roboplan.rrt)"]
            TOPPRA["TOPP-RA<br/>(roboplan.toppra)"]
+           RUCKIG["Ruckig<br/>(roboplan.ruckig)"]
        end
 
        subgraph CORE["Core package (roboplan.core)"]
@@ -36,6 +37,7 @@ The diagram below shows the major components, the external libraries they build 
            COAL["Coal"]
            PROXSUITE["ProxSuite"]
            TOPPRALIB["toppra"]
+           RUCKIGLIB["ruckig"]
            NANOFLANN["nanoflann"]
            VISER["Viser"]
            MPL["matplotlib"]
@@ -51,12 +53,14 @@ The diagram below shows the major components, the external libraries they build 
        OINK --> CORE
        RRT --> CORE
        TOPPRA --> CORE
+       RUCKIG --> CORE
        CART --> CORE
        SHORT --> SCENE
 
        OINK --> PROXSUITE
        RRT --> NANOFLANN
        TOPPRA --> TOPPRALIB
+       RUCKIG --> RUCKIGLIB
        SCENE --> PIN
        SCENE --> COAL
        VIZ --> VISER
@@ -75,9 +79,9 @@ The diagram below shows the major components, the external libraries they build 
        classDef both fill:#6fce89,stroke:#1b5e20,color:#111111
        classDef neutral fill:#ffffff,stroke:#666666,color:#111111
 
-       class LCPP,PROXSUITE,TOPPRALIB,NANOFLANN cpp
+       class LCPP,PROXSUITE,TOPPRALIB,RUCKIGLIB,NANOFLANN cpp
        class LPY,VIZ,INTERP,VISER,MPL python
-       class LBOTH,CART,SINK,OINK,RRT,TOPPRA,SCENE,TYPES,SHORT,PIN,COAL both
+       class LBOTH,CART,SINK,OINK,RRT,TOPPRA,RUCKIG,SCENE,TYPES,SHORT,PIN,COAL both
        class USER neutral
 
 All components use `Eigen <https://eigen.tuxfamily.org/>`_ for linear algebra; it is omitted from the diagram for clarity.
@@ -111,6 +115,9 @@ Each C++ package ships its own Python bindings, exposed as a submodule of the ``
    * - ``roboplan_toppra``
      - ``roboplan.toppra``
      - Time-optimal :doc:`trajectory generation </concepts/trajectory_generation>` using TOPP-RA.
+   * - ``roboplan_ruckig``
+     - ``roboplan.ruckig``
+     - Online and offline jerk-limited :doc:`trajectory generation </concepts/trajectory_generation>` using Ruckig.
    * - ``roboplan_cartesian_planning``
      - ``roboplan.cartesian_planning``
      - :doc:`Cartesian path planning </concepts/cartesian_planning>`, composing OInK and TOPP-RA.
@@ -174,6 +181,7 @@ Each algorithm package builds on the core package, bringing in its own external 
 - **OInK** formulates IK as a quadratic program over tasks, constraints, and control barrier functions, and solves it with `ProxSuite <https://github.com/Simple-Robotics/proxsuite>`_.
 - **RRT** grows search trees in configuration space, using the ``Scene`` for sampling and collision checks and the `nanoflann <https://github.com/jlblancoc/nanoflann>`_ k-d tree for nearest-neighbor lookups.
 - **TOPP-RA** wraps the `toppra <https://github.com/hungpham2511/toppra>`_ library to time-parameterize joint paths subject to the velocity and acceleration limits stored in the ``Scene``.
+- **Ruckig** wraps the `ruckig <https://github.com/pantor/ruckig>`_ library for online and offline jerk-limited point-to-point trajectory generation with arbitrary initial and final velocities and accelerations.
 - **CartesianPathPlanner** is the main integration point: it resolves a task-space path into a joint path with an internal OInK solver, then times that path with TOPP-RA.
 
 See the :doc:`Concepts </concepts/index>` section for a detailed description of each algorithm.
