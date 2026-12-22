@@ -32,6 +32,27 @@ This uses the ``ci`` environment in our Pixi project to ensure that the build is
 A helpful CI check will tell you if the stub files don't agree.
 
 
+Coding Conventions
+------------------
+
+A few conventions that are easy to miss when reading the code.
+
+The size of a configuration (``nq``) and the size of velocities, accelerations, and Jacobian columns (``nv``) are not always the same, for example when a model has continuous joints.
+Don't assume they match.
+Everything uses SI units and radians.
+
+Any new approach should support all major joint types, including continuous, planar, and floating joints.
+Pinocchio has the tools to help with this, such as ``pinocchio::integrate`` and ``pinocchio::difference``.
+
+Recoverable errors are returned as ``tl::expected<T, std::string>``, and exceptions are reserved for violated constructor or setup invariants.
+If something goes wrong, please don't return placeholder data or silently skip a step.
+
+Before adding a new third-party dependency (via ``FetchContent``, ``find_package``, or vendored), please check with the maintainers first.
+As a rule of thumb, it should be easily available on conda-forge or the ROS buildfarm, so that users can avoid building from source.
+
+Finally, don't loosen a tolerance or assertion just to get a test to pass, and make sure to test error paths and boundary cases too.
+
+
 Running Tests and Generating Documentation
 ------------------------------------------
 
@@ -40,6 +61,7 @@ Of course, you should add your own tests and documentation depending on what you
 When adding unit tests, ensure you test both the C++ and Python sides (Coding Assistants are great at porting tests over to other languages).
 
 Testing instructions for each installation workflow are on the :doc:`Installation </getting_started/installation>` page.
+The same page covers running the linters and ``clang-tidy``, which CI also checks.
 
 If you are making changes that you think could affect the examples, we also recommend manually running the relevant examples to check that they still work.
 (Or even better, if you have ideas for automatically testing all the examples, that would be a great contribution!)
@@ -68,6 +90,13 @@ You can view the generated documentation in your browser.
     open build/html/index.html
 
 When you submit a pull request, you can also access the built documentation from your branch from the `ReadTheDocs <https://about.readthedocs.com/>`_ CI job.
+
+
+Pull Requests
+-------------
+
+Pull requests are squash-merged and the title becomes the changelog entry, so please keep it short and imperative (e.g., "Add ...").
+There is no need to edit ``CHANGELOG.rst``, since it is generated at release time.
 
 
 On Coding Assistant Usage
