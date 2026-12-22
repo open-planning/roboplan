@@ -204,6 +204,53 @@ TEST_F(RoboPlanSceneContextTest, ConcurrentQueriesMatchSerialResults) {
   EXPECT_EQ(mismatches.load(), 0);
 }
 
+TEST_F(RoboPlanSceneContextTest, ClonesCanBeChangedWhileOthersQuery) {
+  // Planning in hypothetical worlds: some threads keep cloning the scene and rearranging the
+  // clone, while the others collision check the original. The clones share its coal geometries.
+  Eigen::Matrix4d cube_tform = Eigen::Matrix4d::Identity();
+  cube_tform(0, 3) = 2.0;
+  ASSERT_TRUE(scene
+                  ->addBoxGeometry("cube", "universe", Box(0.1, 0.1, 0.1), cube_tform,
+                                   Eigen::Vector4d::Ones())
+                  .has_value());
+  const auto configurations = sampleConfigurations(kNumSamples);
+  std::vector<char> expected_collisions;
+  for (const auto& q : configurations) {
+    expected_collisions.push_back(static_cast<char>(scene->hasCollisions(q)));
+  }
+
+  std::atomic<int> clones_left{2000};
+  std::atomic<int> mismatches{0};
+  std::vector<std::thread> workers;
+  for (int t = 0; t < kNumThreads; ++t) {
+    workers.emplace_back([&]() {
+      const SceneContext context(*scene);
+      while (clones_left > 0) {
+        for (size_t i = 0; i < configurations.size(); ++i) {
+          if (static_cast<char>(context.hasCollisions(configurations.at(i))) !=
+              expected_collisions.at(i)) {
+            ++mismatches;
+          }
+        }
+      }
+    });
+    workers.emplace_back([&]() {
+      while (clones_left-- > 0) {
+        const auto clone = scene->clone();
+        if (!clone->attachObject("cube", "tool0").has_value() ||
+            !clone->detachObject("cube").has_value()) {
+          ++mismatches;
+        }
+        SceneContext(*clone).hasCollisions(configurations.front());
+      }
+    });
+  }
+  for (auto& worker : workers) {
+    worker.join();
+  }
+  EXPECT_EQ(mismatches.load(), 0);
+}
+
 TEST_F(RoboPlanSceneContextTest, SeededContextsAreIndependent) {
   // Two contexts seeded alike draw alike, and neither disturbs the other or the scene.
   // This is what lets two seeded algorithms share a Scene and stay reproducible.

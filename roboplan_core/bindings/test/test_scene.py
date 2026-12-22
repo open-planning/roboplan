@@ -184,6 +184,10 @@ def test_collision_check_along_path(test_scene: Scene) -> None:
     q_end_coll = np.array([0.0, -1.57, 3.0, 0.0, 0.0, 0.0])
     assert hasCollisionsAlongPath(test_scene, q_start_free, q_end_coll, 0.05)
 
+    context = SceneContext(test_scene)
+    assert not hasCollisionsAlongPath(context, q_start_free, q_end_free, 0.05)
+    assert hasCollisionsAlongPath(context, q_start_free, q_end_coll, 0.05)
+
 
 def test_create_frame_map(test_scene: Scene) -> None:
     roboplan_examples_dir = Path(get_install_prefix()) / "share"
@@ -674,3 +678,21 @@ def test_mimics() -> None:
     q[2] = 1.0
     T1 = test_scene.forwardKinematics(q, "link3")
     assert not np.allclose(T0, T1)
+
+
+def test_geometry_placement(test_scene: Scene) -> None:
+    tform = np.eye(4)
+    tform[:3, 3] = [0.5, 0.1, 0.3]
+    test_scene.addBoxGeometry("box", "universe", Box(0.1, 0.1, 0.1), tform, np.ones(4))
+    assert np.allclose(test_scene.getGeometryPlacement("box"), tform)
+
+    # Once attached, the box keeps its placement in the tool frame as the robot moves.
+    test_scene.attachObject("box", "tool0")
+    tool_T_box = test_scene.getGeometryPlacement("box", "tool0")
+    q = np.array([0.5, -1.0, 1.0, 0.3, -0.4, 0.2])
+    test_scene.setJointPositions(q)
+    assert np.allclose(test_scene.getGeometryPlacement("box", "tool0"), tool_T_box)
+    assert np.allclose(
+        test_scene.getGeometryPlacement("box"),
+        test_scene.forwardKinematics(q, "tool0") @ tool_T_box,
+    )

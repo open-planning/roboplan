@@ -107,6 +107,8 @@ public:
   /// @details Copies the scene data. Collision and per-query information like Pinocchio
   /// data and the broadphase manager is rebuilt for the new scene. Collision geometry
   /// shapes (meshes, octrees) are shared between the two scenes. The clone's RNG is not re-seeded.
+  /// Safe to call while other threads query this scene through SceneContexts, and the clone may
+  /// then be changed while they keep querying, so a clone is how to plan in a hypothetical world.
   /// @param name The name of the new scene. If not set, the clone keeps this scene's name.
   /// @return The cloned scene.
   std::unique_ptr<Scene> clone(const std::optional<std::string>& name = std::nullopt) const;
@@ -597,6 +599,14 @@ public:
                                                           const std::string& parent_frame,
                                                           const Eigen::Matrix4d& tform);
 
+  /// @brief Gets the placement of an object geometry at the current joint positions.
+  /// @details Safe to call concurrently.
+  /// @param name The name of the object.
+  /// @param parent_frame The frame to express the placement in.
+  /// @return The transform between the frame and the geometry.
+  tl::expected<Eigen::Matrix4d, std::string>
+  getGeometryPlacement(const std::string& name, const std::string& parent_frame = "universe") const;
+
   /// @brief Removes a geometry from the scene.
   /// @details Fails if the object is attached; call `detachObject` first.
   /// @param name The name of the object to remove.
@@ -774,7 +784,7 @@ private:
   /// @param enable If true, enables each pair; if false, disables each pair.
   void setCollisionPairs(const std::vector<pinocchio::CollisionPair>& pairs, const bool enable);
 
-  /// @brief Reassigns collision_model_data_ and rebuilds the broadphase manager to match it.
+  /// @brief Reassigns collision_model_data_ and drops the broadphase manager built from it.
   void refreshCollisionData();
 
   /// @brief Places a collision geometry relative to a frame.
@@ -785,10 +795,11 @@ private:
                      const pinocchio::SE3& frame_T_geom);
 
   /// @brief Gets the placement of a collision geometry relative to a frame at the current state.
+  /// @param data The Pinocchio data to write.
   /// @param geom_idx The collision geometry ID of the geometry.
   /// @param frame_id The Pinocchio frame ID of the reference frame.
   /// @return The transform between the frame and the geometry.
-  pinocchio::SE3 getGeometryPlacementInFrame(pinocchio::GeomIndex geom_idx,
+  pinocchio::SE3 getGeometryPlacementInFrame(pinocchio::Data& data, pinocchio::GeomIndex geom_idx,
                                              pinocchio::FrameIndex frame_id) const;
 
   /// @brief Shared implementation of attachObject and reparentAttachedObject.
@@ -825,18 +836,20 @@ private:
   /// geometry pairs before narrow-phase collision checking.
   using BroadPhaseManager = pinocchio::BroadPhaseManagerTpl<coal::DynamicAABBTreeCollisionManager>;
 
-  /// @brief Broadphase manager used to accelerate hasCollisions().
+  /// @brief Broadphase manager used to accelerate hasCollisions(), built on first use.
   /// @details Caches AABB-tree state and holds pointers into collision_model_ and
-  /// collision_model_data_, so it must be rebuilt (see rebuildBroadphaseManager) whenever the
-  /// collision geometry or its data is changed. Mutable for the same reason as
-  /// collision_model_data_ (updated in place during a const collision query), and not thread-safe
-  /// across shared Scenes.
-  mutable std::optional<BroadPhaseManager> broadphase_manager_;
+  /// collision_model_data_, so it is dropped whenever the collision geometry or its data is
+  /// changed. Mutable for the same reason as collision_model_data_ (updated in place during a
+  /// const collision query), and not thread-safe across shared Scenes.
+  struct LazyBroadPhaseManager : std::optional<BroadPhaseManager> {
+    LazyBroadPhaseManager() = default;
+    // A copied manager would recompute the local AABBs of the coal geometries shared with clones.
+    LazyBroadPhaseManager(const LazyBroadPhaseManager&) : std::optional<BroadPhaseManager>() {}
+  };
+  mutable LazyBroadPhaseManager broadphase_manager_;
 
-  /// @brief (Re)builds broadphase_manager_ from the current collision model and data.
-  /// @details Must be called after collision_model_data_ is (re)assigned, since the manager caches
-  /// pointers and geometry state derived from it.
-  void rebuildBroadphaseManager();
+  /// @brief Builds broadphase_manager_ from the current collision model and data.
+  void rebuildBroadphaseManager() const;
 
   /// @brief The full list of joint names in the model (including mimic joints).
   std::vector<std::string> joint_names_;
