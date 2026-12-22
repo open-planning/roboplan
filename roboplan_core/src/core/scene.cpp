@@ -32,6 +32,8 @@
 #include <roboplan/core/scene_context.hpp>
 #include <roboplan/core/scene_utils.hpp>
 
+#include "collision_margins.hpp"
+
 namespace {
 
 /// @brief Tolerance for the norm of continuous joint values (in the form cos(theta), sin(theta))
@@ -444,8 +446,24 @@ Scene::randomCollisionFreePositions(const std::vector<std::string>& joint_names,
   return std::nullopt;
 }
 
+tl::expected<void, std::string>
+Scene::setCollisionMargins(double default_margin, const std::map<std::string, double>& overrides) {
+  auto margins = detail::resolveCollisionMargins(*this, default_margin, overrides);
+  if (!margins) {
+    return tl::make_unexpected(margins.error());
+  }
+  default_collision_margin_ = default_margin;
+  collision_margin_overrides_ = std::move(*margins);
+  detail::applyCollisionMargins(collision_model_, collision_model_data_, default_collision_margin_,
+                                collision_margin_overrides_);
+  return {};
+}
+
 void Scene::refreshCollisionData() {
   collision_model_data_ = pinocchio::GeometryData(collision_model_);
+  collision_margin_overrides_.resize(collision_model_.ngeoms);
+  detail::applyCollisionMargins(collision_model_, collision_model_data_, default_collision_margin_,
+                                collision_margin_overrides_);
   rebuildBroadphaseManager();
 }
 
@@ -1427,6 +1445,7 @@ tl::expected<void, std::string> Scene::removeGeometry(const std::string& name) {
 
   collision_model_.removeGeometryObject(name);
   collision_geometry_map_.erase(name);
+  collision_margin_overrides_.erase(collision_margin_overrides_.begin() + old_geom_idx);
   refreshCollisionData();
   return {};
 }

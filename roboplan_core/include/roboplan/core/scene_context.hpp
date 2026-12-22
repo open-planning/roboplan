@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <optional>
 #include <random>
 #include <string>
@@ -10,6 +11,7 @@
 #include <pinocchio/multibody/data.hpp>
 #include <pinocchio/multibody/geometry.hpp>
 #include <pinocchio/multibody/model.hpp>
+#include <tl/expected.hpp>
 
 #include <coal/collision_object.h>
 
@@ -33,7 +35,7 @@ class Scene;
 /// kinematics and sampling are unaffected. Moving existing geometry invalidates nothing.
 class SceneContext {
 public:
-  /// @brief Snapshots the current collision geometry of `scene`.
+  /// @brief Snapshots the current collision geometry and margins of `scene`.
   /// @details The context's configuration starts at the scene's current joint positions and its
   /// RNG is seeded pseudorandomly; use setJointPositions() and setRngSeed() to pin either.
   explicit SceneContext(const Scene& scene);
@@ -45,6 +47,12 @@ public:
   SceneContext(SceneContext&&) = delete;
   SceneContext& operator=(SceneContext&&) = delete;
 
+  /// @brief Replaces the collision margins in this context only.
+  /// @details See Scene::setCollisionMargins() for units, override precedence and errors.
+  /// @throws std::runtime_error if the scene's collision geometry changed since construction.
+  tl::expected<void, std::string>
+  setCollisionMargins(double default_margin, const std::map<std::string, double>& overrides = {});
+
   /// @brief Checks collisions at `q` using this context's own scratch.
   /// @param q The joint positions.
   /// @param debug If true, prints every colliding pair instead of stopping at the first collision.
@@ -54,10 +62,7 @@ public:
   /// @brief Finds every colliding body pair at `q` using this context's own scratch.
   /// @details Checks all pairs, so this is slower than hasCollisions().
   /// @param q The joint positions.
-  /// @return The colliding body pairs, named as Scene::setCollisions() accepts them: the parent
-  /// link of a link's geometry, or the geometry's own name for an object added to the scene. The
-  /// two names of a pair are in sorted order and the list is sorted without duplicates. Empty if
-  /// there are none. Use collidingPairToString() to print a pair.
+  /// @return The colliding body pairs, named and sorted as in Scene::getCollidingPairs().
   std::vector<std::pair<std::string, std::string>>
   getCollidingPairs(const Eigen::VectorXd& q) const;
 

@@ -214,6 +214,16 @@ public:
   randomCollisionFreePositions(const std::vector<std::string>& joint_names,
                                const Eigen::VectorXd& q_reference, size_t max_samples = 1000);
 
+  /// @brief Sets the clearance for collision checks on this scene and contexts built from now on.
+  /// @details Each call replaces the previous settings. Existing contexts and geometric distance
+  /// queries are unaffected. Disabled pairs stay disabled.
+  /// @param default_margin Clearance in meters for pairs without overrides. Initially zero.
+  /// @param overrides Clearances by body name, as returned by getCollidingPairs(). One override
+  /// replaces the default for the pair. If both bodies have overrides, the larger one applies.
+  /// @return An error for a non-finite or negative margin or a body without collision geometry.
+  tl::expected<void, std::string>
+  setCollisionMargins(double default_margin, const std::map<std::string, double>& overrides = {});
+
   /// @brief Checks collisions at specified joint positions.
   /// @param q The joint positions.
   /// @param debug If true, prints every colliding pair instead of stopping at the first collision.
@@ -223,9 +233,9 @@ public:
   /// @brief Finds every colliding body pair at specified joint positions.
   /// @details Checks all pairs, so this is slower than hasCollisions().
   /// @param q The joint positions.
-  /// @return The colliding body pairs, named as setCollisions() accepts them, so the result can be
-  /// passed to it directly. The two names of a pair are in sorted order and the list is sorted
-  /// without duplicates. Empty if there are none. Use collidingPairToString() to print a pair.
+  /// @return The colliding body pairs, sorted without duplicates. Robot geometry uses its parent
+  /// link name. Added objects, MJCF world geometry and geometry without a parent frame use their
+  /// own names. The two names in each pair are sorted. Use collidingPairToString() to print a pair.
   std::vector<std::pair<std::string, std::string>>
   getCollidingPairs(const Eigen::VectorXd& q) const;
 
@@ -820,6 +830,10 @@ private:
   /// @brief The default data structure for the underlying Pinocchio collision model.
   /// @details This won't be thread-safe unless each thread uses its own data.
   mutable pinocchio::GeometryData collision_model_data_;
+
+  /// @brief Keep overrides by geometry so they survive changes to the collision pairs.
+  double default_collision_margin_ = 0.0;
+  std::vector<std::optional<double>> collision_margin_overrides_;
 
   /// @brief Broadphase collision manager type, using a dynamic AABB tree to cull non-overlapping
   /// geometry pairs before narrow-phase collision checking.
