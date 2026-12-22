@@ -13,6 +13,7 @@ from roboplan.core import (
     expandContinuousJointPositions,
     loadJointLimitsConfig,
     loadUrdfSceneDescription,
+    loadUrdfSceneDescriptionFromXml,
 )
 from roboplan.example_models import get_package_models_dir, get_package_share_dir
 from roboplan.ruckig import (
@@ -222,3 +223,76 @@ def test_options_overrides_limits_and_collisions() -> None:
     bad_opts = RuckigOptions(dt=-0.1)
     with pytest.raises(RuntimeError):
         bad_opts.validate()
+
+
+def test_planar_joint_generate_and_update(tmp_path) -> None:
+    urdf = """<robot name="base">
+      <link name="world"/>
+      <link name="base"/>
+      <joint name="base_joint" type="planar">
+        <parent link="world"/>
+        <child link="base"/>
+      </joint>
+      <link name="arm"/>
+      <joint name="arm_joint" type="revolute">
+        <parent link="base"/>
+        <child link="arm"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="-3.14" upper="3.14" effort="1.0" velocity="1.0"/>
+      </joint>
+    </robot>"""
+    limits_yaml = tmp_path / "planar_limits.yaml"
+    limits_yaml.write_text(
+        """joint_limits:
+  base_joint:
+    max_velocity: [1.0, 0.8, 1.5]
+    max_acceleration: [1.0, 1.0, 2.0]
+    max_jerk: [4.0, 4.0, 6.0]
+  arm_joint:
+    max_acceleration: [2.0]
+    max_jerk: [8.0]
+"""
+    )
+    scene = Scene("planar_py_scene", loadUrdfSceneDescriptionFromXml(urdf, []))
+    scene.importJointLimitsFromConfig(loadJointLimitsConfig(limits_yaml))
+
+    gen = TrajectoryGeneratorRuckig(scene, "", RuckigOptions(dt=0.01))
+    assert gen.getDofs() == 4
+    assert len(gen.getJointNames()) == 2
+
+    start = JointConfiguration()
+    start.positions = np.array([0.0, 0.0, 1.0, 0.0, 0.0])
+    target = JointConfiguration()
+    target.positions = np.array([1.2, 0.4, 0.0, 1.0, 0.6])
+
+    traj = gen.generate(start, target)
+    assert np.allclose(traj.positions[-1], target.positions, atol=1e-4)
+
+    max_fd_err = 0.0
+    for i in range(len(traj.times) - 1):
+        dt = traj.times[i + 1] - traj.times[i]
+        if dt < 1e-6:
+            continue
+        fd = scene.difference(traj.positions[i], traj.positions[i + 1]) / dt
+        mid = 0.5 * (traj.velocities[i] + traj.velocities[i + 1])
+        max_fd_err = max(max_fd_err, float(np.max(np.abs(fd - mid))))
+    assert max_fd_err < 1e-2
+
+    current = JointConfiguration()
+    current.positions = np.array([0.0, 0.0, 1.0, 0.0, 0.0])
+    current.velocities = np.array([0.3, -0.1, 0.2, 0.1])
+    current.accelerations = np.zeros(4)
+    recalcs = 0
+    step = None
+    for _ in range(1500):
+        step = gen.update(current, target)
+        if step.new_calculation:
+            recalcs += 1
+        current = step.state
+        if step.status == RuckigStatus.Finished:
+            break
+
+    assert step is not None
+    assert step.status == RuckigStatus.Finished
+    assert recalcs == 1
+    assert np.allclose(step.state.positions, target.positions, atol=1e-4)

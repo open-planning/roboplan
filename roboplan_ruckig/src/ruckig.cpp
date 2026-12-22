@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include <Eigen/Geometry>
 #include <ruckig/ruckig.hpp>
 
 #include <roboplan/core/scene_context.hpp>
@@ -124,11 +125,44 @@ void copyStdToEigen(const std::vector<double>& src, Eigen::VectorXd& dst) {
   }
 }
 
+void planarBodyToWorld(const std::vector<size_t>& planar_indices,
+                       const Eigen::VectorXd& collapsed_pos, Eigen::VectorXd& vel,
+                       Eigen::VectorXd& acc) {
+  for (const auto idx_u : planar_indices) {
+    const auto idx = static_cast<Eigen::Index>(idx_u);
+    const double theta = collapsed_pos[idx + 2];
+    const double omega = vel[idx + 2];
+    const Eigen::Rotation2Dd rot(theta);
+    const Eigen::Vector2d v_w = rot * vel.segment<2>(idx);
+    const Eigen::Vector2d a_w =
+        rot * acc.segment<2>(idx) + omega * Eigen::Vector2d(-v_w.y(), v_w.x());
+    vel.segment<2>(idx) = v_w;
+    acc.segment<2>(idx) = a_w;
+  }
+}
+
+void planarWorldToBody(const std::vector<size_t>& planar_indices,
+                       const Eigen::VectorXd& collapsed_pos, Eigen::VectorXd& vel,
+                       Eigen::VectorXd& acc) {
+  for (const auto idx_u : planar_indices) {
+    const auto idx = static_cast<Eigen::Index>(idx_u);
+    const double theta = collapsed_pos[idx + 2];
+    const double omega = vel[idx + 2];
+    const Eigen::Rotation2Dd rot_inv = Eigen::Rotation2Dd(theta).inverse();
+    const Eigen::Vector2d v_w = vel.segment<2>(idx);
+    vel.segment<2>(idx) = rot_inv * v_w;
+    acc.segment<2>(idx) =
+        rot_inv * (acc.segment<2>(idx) - omega * Eigen::Vector2d(-v_w.y(), v_w.x()));
+  }
+}
+
 }  // namespace
 
 struct TrajectoryGeneratorRuckig::Impl {
   explicit Impl(size_t dofs, double dt) : otg(dofs, dt), input(dofs), output(dofs) {
     last_unwrapped_pos.assign(dofs, 0.0);
+    last_world_vel.assign(dofs, 0.0);
+    last_world_acc.assign(dofs, 0.0);
     collapsed_pos_scratch.resize(static_cast<Eigen::Index>(dofs));
     state_vel_scratch.resize(static_cast<Eigen::Index>(dofs));
     state_acc_scratch.resize(static_cast<Eigen::Index>(dofs));
@@ -140,6 +174,8 @@ struct TrajectoryGeneratorRuckig::Impl {
 
   bool has_last_output{false};
   std::vector<double> last_unwrapped_pos;
+  std::vector<double> last_world_vel;
+  std::vector<double> last_world_acc;
   Eigen::VectorXd collapsed_pos_scratch;
   Eigen::VectorXd state_vel_scratch;
   Eigen::VectorXd state_acc_scratch;
@@ -214,14 +250,24 @@ TrajectoryGeneratorRuckig::TrajectoryGeneratorRuckig(const std::shared_ptr<Scene
     case JointType::FLOATING:
       throw std::runtime_error("Floating joints are not supported by TrajectoryGeneratorRuckig.");
     case JointType::PLANAR:
-      throw std::runtime_error("Planar joints are not supported by TrajectoryGeneratorRuckig.");
+      planar_dof_indices_.push_back(dof_idx);
+      continuous_dof_indices_.push_back(dof_idx + 2);
+      bounded_dof_mask_.push_back(true);
+      bounded_dof_mask_.push_back(true);
+      bounded_dof_mask_.push_back(false);
+      dof_names_.push_back(joint_name + "[x]");
+      dof_names_.push_back(joint_name + "[y]");
+      dof_names_.push_back(joint_name + "[theta]");
+      break;
     case JointType::CONTINUOUS:
       continuous_dof_indices_.push_back(dof_idx);
       bounded_dof_mask_.push_back(false);
+      dof_names_.push_back(joint_name);
       break;
     case JointType::PRISMATIC:
     case JointType::REVOLUTE:
       bounded_dof_mask_.push_back(true);
+      dof_names_.push_back(joint_name);
       break;
     default:
       throw std::runtime_error("Unsupported joint type for joint '" + joint_name +
@@ -311,6 +357,8 @@ void TrajectoryGeneratorRuckig::reset() {
   impl_->otg.reset();
   impl_->has_last_output = false;
   std::fill(impl_->last_unwrapped_pos.begin(), impl_->last_unwrapped_pos.end(), 0.0);
+  std::fill(impl_->last_world_vel.begin(), impl_->last_world_vel.end(), 0.0);
+  std::fill(impl_->last_world_acc.begin(), impl_->last_world_acc.end(), 0.0);
 }
 
 const std::vector<std::string>& TrajectoryGeneratorRuckig::getJointNames() const {
@@ -338,7 +386,7 @@ tl::expected<void, std::string> TrajectoryGeneratorRuckig::resolveEffectiveLimit
     if (is_position_mode) {
       if (!std::isfinite(raw_vel) || raw_vel <= 0.0 || raw_vel >= kMaxFiniteLimit) {
         return tl::make_unexpected(
-            "Joint '" + joint_names_[i] +
+            "Joint '" + dof_names_[i] +
             "' has an invalid or unlimited velocity limit. Set limits via "
             "Scene::importJointLimitsFromConfig() or RuckigOptions::max_velocity.");
       }
@@ -352,7 +400,7 @@ tl::expected<void, std::string> TrajectoryGeneratorRuckig::resolveEffectiveLimit
         options.max_acceleration.has_value() ? (*options.max_acceleration)[idx] : acc_limit_[idx];
     if (!std::isfinite(raw_acc) || raw_acc <= 0.0 || raw_acc >= kMaxFiniteLimit) {
       return tl::make_unexpected(
-          "Joint '" + joint_names_[i] +
+          "Joint '" + dof_names_[i] +
           "' has an invalid or unlimited acceleration limit. Set limits via "
           "Scene::importJointLimitsFromConfig() or RuckigOptions::max_acceleration.");
     }
@@ -362,7 +410,7 @@ tl::expected<void, std::string> TrajectoryGeneratorRuckig::resolveEffectiveLimit
         options.max_jerk.has_value() ? (*options.max_jerk)[idx] : jerk_limit_[idx];
     if (!std::isfinite(raw_jerk) || raw_jerk <= 0.0 || raw_jerk >= kMaxFiniteLimit) {
       return tl::make_unexpected(
-          "Joint '" + joint_names_[i] +
+          "Joint '" + dof_names_[i] +
           "' has an invalid or unlimited jerk limit. Set limits via "
           "Scene::importJointLimitsFromConfig() or RuckigOptions::max_jerk.");
     }
@@ -464,28 +512,29 @@ TrajectoryGeneratorRuckig::generate(const JointConfiguration& start,
     target_collapsed[idx] = start_collapsed[idx] + delta;
   }
 
+  Eigen::VectorXd start_vel = (start.velocities.size() > 0)
+                                  ? start.velocities
+                                  : Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dofs_));
+  Eigen::VectorXd start_acc = (start.accelerations.size() > 0)
+                                  ? start.accelerations
+                                  : Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dofs_));
+  Eigen::VectorXd target_vel = (target.velocities.size() > 0)
+                                   ? target.velocities
+                                   : Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dofs_));
+  Eigen::VectorXd target_acc = (target.accelerations.size() > 0)
+                                   ? target.accelerations
+                                   : Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dofs_));
+  if (!planar_dof_indices_.empty()) {
+    planarBodyToWorld(planar_dof_indices_, start_collapsed, start_vel, start_acc);
+    planarBodyToWorld(planar_dof_indices_, target_collapsed, target_vel, target_acc);
+  }
+
   copyEigenToStd(start_collapsed, input.current_position);
   copyEigenToStd(target_collapsed, input.target_position);
-  if (start.velocities.size() > 0) {
-    copyEigenToStd(start.velocities, input.current_velocity);
-  } else {
-    std::ranges::fill(input.current_velocity, 0.0);
-  }
-  if (start.accelerations.size() > 0) {
-    copyEigenToStd(start.accelerations, input.current_acceleration);
-  } else {
-    std::ranges::fill(input.current_acceleration, 0.0);
-  }
-  if (target.velocities.size() > 0) {
-    copyEigenToStd(target.velocities, input.target_velocity);
-  } else {
-    std::ranges::fill(input.target_velocity, 0.0);
-  }
-  if (target.accelerations.size() > 0) {
-    copyEigenToStd(target.accelerations, input.target_acceleration);
-  } else {
-    std::ranges::fill(input.target_acceleration, 0.0);
-  }
+  copyEigenToStd(start_vel, input.current_velocity);
+  copyEigenToStd(start_acc, input.current_acceleration);
+  copyEigenToStd(target_vel, input.target_velocity);
+  copyEigenToStd(target_acc, input.target_acceleration);
 
   const auto result = otg.calculate(input, trajectory);
   if (result != ruckig::Result::Working && result != ruckig::Result::Finished) {
@@ -503,13 +552,13 @@ TrajectoryGeneratorRuckig::generate(const JointConfiguration& start,
       if (pos_lower_[idx] > -kMaxFiniteLimit &&
           extrema[i].min < pos_lower_[idx] - kPositionLimitTolerance) {
         return tl::make_unexpected("Generated trajectory violates lower position limit on joint '" +
-                                   joint_names_[i] + "': min=" + std::to_string(extrema[i].min) +
+                                   dof_names_[i] + "': min=" + std::to_string(extrema[i].min) +
                                    " < limit=" + std::to_string(pos_lower_[idx]) + ".");
       }
       if (pos_upper_[idx] < kMaxFiniteLimit &&
           extrema[i].max > pos_upper_[idx] + kPositionLimitTolerance) {
         return tl::make_unexpected("Generated trajectory violates upper position limit on joint '" +
-                                   joint_names_[i] + "': max=" + std::to_string(extrema[i].max) +
+                                   dof_names_[i] + "': max=" + std::to_string(extrema[i].max) +
                                    " > limit=" + std::to_string(pos_upper_[idx]) + ".");
       }
     }
@@ -556,6 +605,9 @@ TrajectoryGeneratorRuckig::generate(const JointConfiguration& start,
     copyStdToEigen(pos, pos_eigen);
     copyStdToEigen(vel, vel_eigen);
     copyStdToEigen(acc, acc_eigen);
+    if (!planar_dof_indices_.empty()) {
+      planarWorldToBody(planar_dof_indices_, pos_eigen, vel_eigen, acc_eigen);
+    }
 
     const auto maybe_expanded = expandContinuousJointPositions(*scene_, group_name_, pos_eigen);
     if (!maybe_expanded) {
@@ -674,28 +726,49 @@ TrajectoryGeneratorRuckig::update(const JointConfiguration& current,
     }
   }
 
+  Eigen::VectorXd cur_vel = (current.velocities.size() > 0)
+                                ? current.velocities
+                                : Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dofs_));
+  Eigen::VectorXd cur_acc = (current.accelerations.size() > 0)
+                                ? current.accelerations
+                                : Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dofs_));
+  Eigen::VectorXd tgt_vel = (target.velocities.size() > 0)
+                                ? target.velocities
+                                : Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dofs_));
+  Eigen::VectorXd tgt_acc = (target.accelerations.size() > 0)
+                                ? target.accelerations
+                                : Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dofs_));
+  if (!planar_dof_indices_.empty()) {
+    planarBodyToWorld(planar_dof_indices_, current_collapsed, cur_vel, cur_acc);
+    planarBodyToWorld(planar_dof_indices_, target_collapsed, tgt_vel, tgt_acc);
+    if (impl_->has_last_output) {
+      for (const auto idx_u : planar_dof_indices_) {
+        for (size_t c = 0; c < 2; ++c) {
+          const size_t dof = idx_u + c;
+          const auto idx = static_cast<Eigen::Index>(dof);
+          if (std::abs(cur_vel[idx] - impl_->last_world_vel[dof]) <= kTimeEpsilon) {
+            cur_vel[idx] = impl_->last_world_vel[dof];
+          }
+          if (std::abs(cur_acc[idx] - impl_->last_world_acc[dof]) <= kTimeEpsilon) {
+            cur_acc[idx] = impl_->last_world_acc[dof];
+          }
+          if (std::abs(tgt_vel[idx] - input.target_velocity[dof]) <= kTimeEpsilon) {
+            tgt_vel[idx] = input.target_velocity[dof];
+          }
+          if (std::abs(tgt_acc[idx] - input.target_acceleration[dof]) <= kTimeEpsilon) {
+            tgt_acc[idx] = input.target_acceleration[dof];
+          }
+        }
+      }
+    }
+  }
+
   copyEigenToStd(current_collapsed, input.current_position);
   copyEigenToStd(target_collapsed, input.target_position);
-  if (current.velocities.size() > 0) {
-    copyEigenToStd(current.velocities, input.current_velocity);
-  } else {
-    std::ranges::fill(input.current_velocity, 0.0);
-  }
-  if (current.accelerations.size() > 0) {
-    copyEigenToStd(current.accelerations, input.current_acceleration);
-  } else {
-    std::ranges::fill(input.current_acceleration, 0.0);
-  }
-  if (target.velocities.size() > 0) {
-    copyEigenToStd(target.velocities, input.target_velocity);
-  } else {
-    std::ranges::fill(input.target_velocity, 0.0);
-  }
-  if (target.accelerations.size() > 0) {
-    copyEigenToStd(target.accelerations, input.target_acceleration);
-  } else {
-    std::ranges::fill(input.target_acceleration, 0.0);
-  }
+  copyEigenToStd(cur_vel, input.current_velocity);
+  copyEigenToStd(cur_acc, input.current_acceleration);
+  copyEigenToStd(tgt_vel, input.target_velocity);
+  copyEigenToStd(tgt_acc, input.target_acceleration);
 
   const auto result = impl_->otg.update(input, output);
   if (result != ruckig::Result::Working && result != ruckig::Result::Finished) {
@@ -714,25 +787,31 @@ TrajectoryGeneratorRuckig::update(const JointConfiguration& current,
           extrema[i].min < pos_lower_[idx] - kPositionLimitTolerance) {
         reset();
         return tl::make_unexpected("Trajectory violates lower position limit on joint '" +
-                                   joint_names_[i] + "': min=" + std::to_string(extrema[i].min) +
+                                   dof_names_[i] + "': min=" + std::to_string(extrema[i].min) +
                                    " < limit=" + std::to_string(pos_lower_[idx]) + ".");
       }
       if (pos_upper_[idx] < kMaxFiniteLimit &&
           extrema[i].max > pos_upper_[idx] + kPositionLimitTolerance) {
         reset();
         return tl::make_unexpected("Trajectory violates upper position limit on joint '" +
-                                   joint_names_[i] + "': max=" + std::to_string(extrema[i].max) +
+                                   dof_names_[i] + "': max=" + std::to_string(extrema[i].max) +
                                    " > limit=" + std::to_string(pos_upper_[idx]) + ".");
       }
     }
   }
 
   impl_->last_unwrapped_pos = output.new_position;
+  impl_->last_world_vel = output.new_velocity;
+  impl_->last_world_acc = output.new_acceleration;
   impl_->has_last_output = true;
 
   copyStdToEigen(output.new_position, impl_->collapsed_pos_scratch);
   copyStdToEigen(output.new_velocity, impl_->state_vel_scratch);
   copyStdToEigen(output.new_acceleration, impl_->state_acc_scratch);
+  if (!planar_dof_indices_.empty()) {
+    planarWorldToBody(planar_dof_indices_, impl_->collapsed_pos_scratch, impl_->state_vel_scratch,
+                      impl_->state_acc_scratch);
+  }
 
   const auto maybe_expanded =
       expandContinuousJointPositions(*scene_, group_name_, impl_->collapsed_pos_scratch);

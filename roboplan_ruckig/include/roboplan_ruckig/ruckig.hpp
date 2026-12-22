@@ -124,9 +124,11 @@ struct RuckigStepResult {
 /// accelerations, velocity-control mode (e.g. smooth stopping), and real-time step-by-step updates.
 /// Uses the PIMPL idiom so Ruckig headers are not exposed in the public API.
 ///
-/// @note Mimic joints in the group are skipped (they follow their mimicked joint). Floating and
-/// planar joints are not supported because their SE(3)/SE(2) manifolds are not decoupled Euclidean
-/// DOFs.
+/// @note Mimic joints in the group are skipped (they follow their mimicked joint). Revolute,
+/// prismatic, continuous, and planar joints are supported. Continuous joints and planar headings
+/// use shortest-path unwrapping, and planar velocities/accelerations are converted between
+/// Pinocchio's body frame and collapsed world (x, y, theta) coordinates. Floating joints are not
+/// supported.
 class TrajectoryGeneratorRuckig {
 public:
   /// @brief Constructs a Ruckig trajectory generator for a joint group.
@@ -135,7 +137,7 @@ public:
   /// @param options Default options used by update() and by generate() when no per-call options
   /// are passed.
   /// @throws std::runtime_error if the group cannot be resolved, contains unsupported joint types
-  /// (floating or planar), or if `options` is invalid.
+  /// (floating), or if `options` is invalid.
   TrajectoryGeneratorRuckig(const std::shared_ptr<Scene> scene, std::string group_name = "",
                             RuckigOptions options = {});
 
@@ -209,16 +211,23 @@ private:
   /// @brief Actuated joint names in the group (excluding mimic joints).
   std::vector<std::string> joint_names_;
 
+  /// @brief Per-DOF display names matching `dofs_` (planar joints expand to [x], [y], [theta]).
+  std::vector<std::string> dof_names_;
+
   /// @brief Number of velocity DOFs (matches collapsed position DOFs for supported joints).
   size_t dofs_{0};
 
   /// @brief Position indices of the group in the full Pinocchio configuration vector.
   Eigen::VectorXi q_indices_;
 
-  /// @brief Indices of continuous joints in collapsed/velocity DOF coordinates.
+  /// @brief Indices of continuous joints and planar headings in collapsed/velocity DOF coordinates.
   std::vector<size_t> continuous_dof_indices_;
 
-  /// @brief Per-DOF flag indicating whether position limits apply (false for continuous joints).
+  /// @brief Indices of each planar joint's x coordinate in collapsed/velocity DOF coordinates.
+  std::vector<size_t> planar_dof_indices_;
+
+  /// @brief Per-DOF flag indicating whether position limits apply (false for continuous joints
+  /// and planar headings).
   std::vector<bool> bounded_dof_mask_;
 
   /// @brief Cached lower position limits (collapsed layout).

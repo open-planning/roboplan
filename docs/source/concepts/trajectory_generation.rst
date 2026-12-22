@@ -59,7 +59,8 @@ Unlike TOPP-RA, which time-parameterizes a multi-waypoint ``JointPath`` starting
 - **Online step updates** (``update``): Advances the motion by one control cycle (``options.dt``) and automatically recalculates whenever the target or input state changes, enabling mid-motion replanning and smooth target tracking.
 - **Control interfaces** (``RuckigControlInterface``): ``Position`` controls the full kinematic state; ``Velocity`` ignores positions and velocity limits, which is useful for smooth emergency stops.
 - **Synchronization modes** (``RuckigSynchronization``): ``Time``, ``TimeIfNecessary``, ``Phase``, and ``None``.
-- **Continuous joints**: Unwrapped along the shortest angular path in both offline generation and online updates.
+- **Continuous and planar joints**: Continuous joints and planar headings are unwrapped along the shortest angular path in both offline generation and online updates. Planar joint velocities and accelerations are converted between Pinocchio's body frame and collapsed world ``(x, y, theta)`` coordinates. Floating joints are not supported.
+- **Integration examples**: Pass ``--use-ruckig`` to ``roboplan_examples/python/example_action_chunk_tracking.py`` or ``roboplan_examples/python/example_teleop.py`` to smooth joint-space action chunks or velocity-limited OInK outputs with jerk-limited commands and smooth pause deceleration.
 
 .. figure:: ../media/ruckig_comparison.png
    :width: 600px

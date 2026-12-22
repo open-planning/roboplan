@@ -465,6 +465,165 @@ TEST(RuckigTest, UnsetJerkLimitsRequireOverride) {
   ASSERT_TRUE(ok.has_value()) << ok.error();
 }
 
+TEST(RuckigTest, PlanarJointOfflineTrajectoryAndBodyFrameVelocities) {
+  const std::string urdf = R"(<robot name="base">
+    <link name="world"/>
+    <link name="base"/>
+    <joint name="base_joint" type="planar">
+      <parent link="world"/>
+      <child link="base"/>
+    </joint>
+    <link name="arm"/>
+    <joint name="arm_joint" type="revolute">
+      <parent link="base"/>
+      <child link="arm"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-3.14" upper="3.14" effort="1.0" velocity="1.0"/>
+    </joint>
+  </robot>)";
+  auto scene = std::make_shared<Scene>("planar_scene", loadUrdfSceneDescriptionFromXml(urdf, {}));
+  scene->importJointLimitsFromConfig(YAML::Load(R"(
+    joint_limits:
+      base_joint:
+        max_velocity: [1.0, 0.8, 1.5]
+        max_acceleration: [1.0, 1.0, 2.0]
+        max_jerk: [4.0, 4.0, 6.0]
+      arm_joint:
+        max_acceleration: [2.0]
+        max_jerk: [8.0])"));
+
+  RuckigOptions opts;
+  opts.dt = 0.01;
+  TrajectoryGeneratorRuckig gen(scene, "", opts);
+  EXPECT_EQ(gen.getDofs(), 4u);
+  EXPECT_EQ(gen.getJointNames().size(), 2u);
+
+  // Planar positions are (x, y, cos(theta), sin(theta)), followed by the arm joint.
+  JointConfiguration start;
+  start.positions = Eigen::Vector<double, 5>(0.0, 0.0, 1.0, 0.0, 0.0);
+  JointConfiguration target;
+  target.positions = Eigen::Vector<double, 5>(1.5, 0.5, 0.0, 1.0, 0.8);
+
+  const auto traj = gen.generate(start, target);
+  ASSERT_TRUE(traj.has_value()) << traj.error();
+  EXPECT_TRUE(traj->positions.front().isApprox(start.positions, kTol));
+  EXPECT_TRUE(traj->positions.back().isApprox(target.positions, kTol));
+  EXPECT_TRUE(traj->velocities.back().isZero(kTol));
+  EXPECT_TRUE(traj->accelerations.back().isZero(kTol));
+
+  double max_fd_err = 0.0;
+  for (size_t i = 0; i + 1 < traj->times.size(); ++i) {
+    EXPECT_NEAR(traj->positions[i].segment<2>(2).norm(), 1.0, 1e-6);
+    const double dt = traj->times[i + 1] - traj->times[i];
+    if (dt < 1e-6) {
+      continue;
+    }
+    const Eigen::VectorXd fd = scene->difference(traj->positions[i], traj->positions[i + 1]) / dt;
+    const Eigen::VectorXd mid = 0.5 * (traj->velocities[i] + traj->velocities[i + 1]);
+    max_fd_err = std::max(max_fd_err, (fd - mid).cwiseAbs().maxCoeff());
+  }
+  EXPECT_LT(max_fd_err, 1e-2);
+
+  // Heading wrap across +/-pi takes the short path.
+  const double th0 = std::numbers::pi - 0.1;
+  const double th1 = -std::numbers::pi + 0.1;
+  JointConfiguration wrap_start;
+  wrap_start.positions = Eigen::Vector<double, 5>(0.0, 0.0, std::cos(th0), std::sin(th0), 0.0);
+  JointConfiguration wrap_target;
+  wrap_target.positions = Eigen::Vector<double, 5>(0.0, 0.0, std::cos(th1), std::sin(th1), 0.0);
+  const auto wrap_traj = gen.generate(wrap_start, wrap_target);
+  ASSERT_TRUE(wrap_traj.has_value()) << wrap_traj.error();
+  EXPECT_LT(wrap_traj->times.back(), 2.0);
+  EXPECT_TRUE(wrap_traj->positions.back().isApprox(wrap_target.positions, kTol));
+}
+
+TEST(RuckigTest, PlanarJointOnlineUpdateAndEStop) {
+  const std::string urdf = R"(<robot name="base">
+    <link name="world"/>
+    <link name="base"/>
+    <joint name="base_joint" type="planar">
+      <parent link="world"/>
+      <child link="base"/>
+    </joint>
+    <link name="arm"/>
+    <joint name="arm_joint" type="revolute">
+      <parent link="base"/>
+      <child link="arm"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-3.14" upper="3.14" effort="1.0" velocity="1.0"/>
+    </joint>
+  </robot>)";
+  auto scene = std::make_shared<Scene>("planar_scene", loadUrdfSceneDescriptionFromXml(urdf, {}));
+  scene->importJointLimitsFromConfig(YAML::Load(R"(
+    joint_limits:
+      base_joint:
+        max_velocity: [1.0, 0.8, 1.5]
+        max_acceleration: [1.0, 1.0, 2.0]
+        max_jerk: [4.0, 4.0, 6.0]
+      arm_joint:
+        max_acceleration: [2.0]
+        max_jerk: [8.0])"));
+
+  RuckigOptions opts;
+  opts.dt = 0.01;
+  TrajectoryGeneratorRuckig gen(scene, "", opts);
+
+  JointConfiguration current;
+  current.positions = Eigen::Vector<double, 5>(0.0, 0.0, 1.0, 0.0, 0.0);
+  current.velocities = Eigen::Vector<double, 4>(0.3, -0.1, 0.2, 0.1);
+  current.accelerations = Eigen::VectorXd::Zero(4);
+
+  JointConfiguration target;
+  target.positions = Eigen::Vector<double, 5>(1.0, 0.4, 0.0, 1.0, 0.5);
+
+  int recalc_count = 0;
+  RuckigStepResult step;
+  for (int i = 0; i < 1500; ++i) {
+    const auto maybe_step = gen.update(current, target);
+    ASSERT_TRUE(maybe_step.has_value()) << maybe_step.error();
+    step = maybe_step.value();
+    if (step.new_calculation) {
+      ++recalc_count;
+    }
+    EXPECT_NEAR(step.state.positions.segment<2>(2).norm(), 1.0, 1e-6);
+    current = step.state;
+    if (step.status == RuckigStatus::Finished) {
+      break;
+    }
+  }
+  EXPECT_EQ(step.status, RuckigStatus::Finished);
+  EXPECT_EQ(recalc_count, 1);
+  EXPECT_TRUE(step.state.positions.isApprox(target.positions, kTol));
+
+  // Smooth E-STOP in velocity mode from non-zero body velocity.
+  RuckigOptions vel_opts = opts;
+  vel_opts.control_interface = RuckigControlInterface::Velocity;
+  ASSERT_TRUE(gen.setOptions(vel_opts).has_value());
+
+  current.velocities = Eigen::Vector<double, 4>(0.5, -0.2, 0.4, 0.3);
+  current.accelerations = Eigen::VectorXd::Zero(4);
+  JointConfiguration stop_target;
+  stop_target.velocities = Eigen::VectorXd::Zero(4);
+  stop_target.accelerations = Eigen::VectorXd::Zero(4);
+
+  int stop_recalcs = 0;
+  for (int i = 0; i < 1000; ++i) {
+    const auto maybe_step = gen.update(current, stop_target);
+    ASSERT_TRUE(maybe_step.has_value()) << maybe_step.error();
+    step = maybe_step.value();
+    if (step.new_calculation) {
+      ++stop_recalcs;
+    }
+    current = step.state;
+    if (step.status == RuckigStatus::Finished) {
+      break;
+    }
+  }
+  EXPECT_EQ(step.status, RuckigStatus::Finished);
+  EXPECT_EQ(stop_recalcs, 1);
+  EXPECT_TRUE(step.state.velocities.isZero(kTol));
+}
+
 TEST(RuckigTest, EdgeCasesAndInvalidInputs) {
   auto scene = loadUr5Scene();
   TrajectoryGeneratorRuckig gen(scene, "arm");

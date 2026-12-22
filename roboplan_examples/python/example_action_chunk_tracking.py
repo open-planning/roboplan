@@ -29,6 +29,7 @@ from pinocchio.visualize import ViserVisualizer
 from roboplan.core import (
     CartesianConfiguration,
     CartesianTrajectory,
+    JointConfiguration,
     JointTrajectory,
     Scene,
     loadJointLimitsConfig,
@@ -48,6 +49,12 @@ from roboplan.optimal_ik import (
     Oink,
     PositionLimit,
     VelocityLimit,
+)
+from roboplan.ruckig import (
+    RuckigControlInterface,
+    RuckigOptions,
+    RuckigStatus,
+    TrajectoryGeneratorRuckig,
 )
 from roboplan.visualization import visualizePositionTrace
 
@@ -261,6 +268,309 @@ def visualize_ee_traces(
     )
 
 
+def compute_trajectory_smoothness(
+    scene: Scene,
+    trajectory: list[np.ndarray],
+    dt: float,
+) -> dict[str, float]:
+    """Compute peak joint velocity, acceleration, and jerk via scene.difference()."""
+    if len(trajectory) < 2:
+        return {"peak_vel": 0.0, "peak_acc": 0.0, "peak_jerk": 0.0}
+    vels = np.array(
+        [
+            scene.difference(trajectory[i], trajectory[i + 1]) / dt
+            for i in range(len(trajectory) - 1)
+        ]
+    )
+    peak_vel = float(np.max(np.abs(vels)))
+    peak_acc = 0.0
+    peak_jerk = 0.0
+    if len(vels) >= 2:
+        accs = np.diff(vels, axis=0) / dt
+        peak_acc = float(np.max(np.abs(accs)))
+        if len(accs) >= 2:
+            jerks = np.diff(accs, axis=0) / dt
+            peak_jerk = float(np.max(np.abs(jerks)))
+    return {"peak_vel": peak_vel, "peak_acc": peak_acc, "peak_jerk": peak_jerk}
+
+
+def _make_ruckig_config(
+    joint_names: list[str],
+    positions: np.ndarray,
+    num_dofs: int,
+) -> JointConfiguration:
+    cfg = JointConfiguration()
+    cfg.joint_names = joint_names
+    cfg.positions = positions.copy()
+    cfg.velocities = np.zeros(num_dofs)
+    cfg.accelerations = np.zeros(num_dofs)
+    return cfg
+
+
+def rollout_action_chunk(
+    scene: Scene,
+    joint_group: str,
+    model_data,
+    model_pin: pin.Model,
+    q_start: np.ndarray,
+    action_space: ActionSpace,
+    chunk_horizon: int,
+    action_scale: float,
+    segment_time: float,
+    control_freq: float,
+    task_gain: float,
+    lm_damping: float,
+    singularity_threshold: float,
+    regularization: float,
+    limit_acceleration: bool,
+    use_ruckig: bool,
+    ruckig_accel_scale: float = 1.0,
+    ruckig_jerk_scale: float = 1.0,
+    step_callback=None,
+) -> dict:
+    """Roll out a mock policy action chunk using OInK and optional Ruckig smoothing."""
+    joint_names = scene.getJointGroupInfo(joint_group).joint_names
+    ee_frame_names = model_data.ee_names
+    dt = 1.0 / control_freq
+
+    scene.setJointPositions(q_start)
+    oink = Oink(scene, joint_group)
+    num_variables = len(oink.v_indices)
+
+    v_max = np.hstack(
+        [scene.getJointInfo(name).limits.max_velocity for name in joint_names]
+    )
+    constraints = [
+        PositionLimit(oink, gain=1.0),
+        VelocityLimit(oink, dt, v_max),
+    ]
+
+    if use_ruckig and limit_acceleration:
+        print(
+            "Warning: both use_ruckig and limit_acceleration were requested; "
+            "using Ruckig for acceleration/jerk limits instead of OInK AccelerationLimit."
+        )
+        limit_acceleration = False
+
+    accel_limit = None
+    if limit_acceleration:
+        a_max = np.hstack(
+            [scene.getJointInfo(name).limits.max_acceleration for name in joint_names]
+        )
+        accel_limit = AccelerationLimit(oink, dt, a_max)
+        constraints.append(accel_limit)
+        print(f"Acceleration limit enabled (a_max={a_max}).")
+
+    ruckig = None
+    ruckig_state = None
+    ruckig_joint_names: list[str] = []
+    if use_ruckig:
+        ruckig_opts = RuckigOptions(
+            dt=dt,
+            control_interface=RuckigControlInterface.Position,
+            acceleration_scale=ruckig_accel_scale,
+            jerk_scale=ruckig_jerk_scale,
+        )
+        ruckig = TrajectoryGeneratorRuckig(scene, joint_group, ruckig_opts)
+        ruckig_joint_names = ruckig.getJointNames()
+        ruckig_state = _make_ruckig_config(
+            ruckig_joint_names, q_start[oink.q_indices], ruckig.getDofs()
+        )
+        print(
+            f"Ruckig smoothing enabled (accel_scale={ruckig_accel_scale}, "
+            f"jerk_scale={ruckig_jerk_scale})."
+        )
+
+    dense_cartesian_trajectory = None
+    dense_targets: list[np.ndarray] = []
+    frame_tasks = []
+
+    if action_space == "cartesian":
+        joint_weights = np.full(num_variables, 1e-4)
+        config_options = ConfigurationTaskOptions(
+            task_gain=0.1, lm_damping=0.0, priority=2
+        )
+        config_task = ConfigurationTask(
+            oink,
+            q_start[oink.q_indices],
+            joint_weights,
+            config_options,
+        )
+
+        task_options = FrameTaskOptions(
+            position_cost=1.0,
+            orientation_cost=0.1,
+            task_gain=task_gain,
+            lm_damping=lm_damping,
+            singularity_threshold=singularity_threshold,
+        )
+        for ee_frame_name in ee_frame_names:
+            goal = CartesianConfiguration()
+            goal.base_frame = model_data.base_link
+            goal.tip_frame = ee_frame_name
+            frame_tasks.append(FrameTask(oink, scene, goal, task_options))
+
+        sparse_cartesian_trajectory = make_mock_cartesian_trajectory(
+            scene,
+            q_start,
+            ee_frame_names,
+            chunk_horizon,
+            segment_time,
+            action_scale=action_scale,
+        )
+        dense_cartesian_trajectory = interpolateCartesianTrajectory(
+            sparse_cartesian_trajectory,
+            dt,
+        )
+        sparse_target_positions_by_frame = compute_cartesian_trajectory_positions(
+            sparse_cartesian_trajectory
+        )
+        dense_target_positions_by_frame = compute_cartesian_trajectory_positions(
+            dense_cartesian_trajectory
+        )
+        tasks = [*frame_tasks, config_task]
+    else:
+        joint_group_info = scene.getJointGroupInfo(joint_group)
+        joint_velocity_indices = np.asarray(joint_group_info.v_indices)
+        sparse_targets = make_mock_joint_targets(
+            scene,
+            q_start,
+            joint_velocity_indices,
+            model_pin.nv,
+            chunk_horizon,
+            action_scale=action_scale,
+        )
+        sparse_trajectory = JointTrajectory()
+        sparse_trajectory.times = [
+            idx * segment_time for idx in range(len(sparse_targets))
+        ]
+        sparse_trajectory.positions = sparse_targets
+        dense_targets = interpolateJointTrajectory(scene, sparse_trajectory, dt)
+        sparse_target_positions_by_frame = compute_end_effector_positions(
+            scene, sparse_targets, ee_frame_names
+        )
+        dense_target_positions_by_frame = compute_end_effector_positions(
+            scene, dense_targets, ee_frame_names
+        )
+        joint_weights = np.ones(num_variables)
+        config_options = ConfigurationTaskOptions(
+            task_gain=task_gain, lm_damping=lm_damping
+        )
+        config_task = ConfigurationTask(
+            oink,
+            q_start[oink.q_indices],
+            joint_weights,
+            config_options,
+        )
+        tasks = [config_task]
+
+    scene.setJointPositions(q_start)
+    q_current = q_start.copy()
+    q_ik = q_start.copy()
+    trajectory = [q_current.copy()]
+    delta_q = np.zeros(num_variables, dtype=float)
+    delta_q_full = np.zeros(model_pin.nv, dtype=float)
+    num_steps = (
+        len(dense_cartesian_trajectory.times)
+        if action_space == "cartesian"
+        else len(dense_targets)
+    )
+    last_target_group = q_start[oink.q_indices].copy()
+
+    for idx in range(num_steps):
+        if action_space == "cartesian":
+            base_T_world = np.linalg.inv(
+                scene.forwardKinematics(q_ik, model_data.base_link)
+            )
+            for frame_task, frame_tforms in zip(
+                frame_tasks, dense_cartesian_trajectory.tforms
+            ):
+                frame_task.setTargetFrameTransform(base_T_world @ frame_tforms[idx])
+            if accel_limit is not None:
+                accel_limit.setLastVelocity(delta_q / dt)
+            try:
+                oink.solveIk(q_ik, tasks, constraints, delta_q, regularization)
+            except RuntimeError as exc:
+                print(f"Warning: OInK failed at dense step {idx}: {exc}")
+                delta_q[:] = 0.0
+            delta_q_full[oink.v_indices] = delta_q
+            q_ik = scene.integrate(q_ik, delta_q_full)
+            last_target_group = q_ik[oink.q_indices].copy()
+        else:
+            target_group = dense_targets[idx][oink.q_indices]
+            last_target_group = target_group.copy()
+            if ruckig is None:
+                config_task.setTargetConfiguration(target_group)
+                if accel_limit is not None:
+                    accel_limit.setLastVelocity(delta_q / dt)
+                try:
+                    oink.solveIk(q_ik, tasks, constraints, delta_q, regularization)
+                except RuntimeError as exc:
+                    print(f"Warning: OInK failed at dense step {idx}: {exc}")
+                    delta_q[:] = 0.0
+                delta_q_full[oink.v_indices] = delta_q
+                q_ik = scene.integrate(q_ik, delta_q_full)
+
+        if ruckig is not None and ruckig_state is not None:
+            tgt_cfg = _make_ruckig_config(
+                ruckig_joint_names, last_target_group, ruckig.getDofs()
+            )
+            step = ruckig.update(ruckig_state, tgt_cfg)
+            ruckig_state = step.state
+            q_current = q_current.copy()
+            q_current[oink.q_indices] = step.state.positions
+        else:
+            q_current = q_ik.copy()
+
+        scene.setJointPositions(q_current)
+        trajectory.append(q_current.copy())
+        if step_callback is not None:
+            step_callback(q_current)
+
+    # Settle to the final chunk target when Ruckig is enabled.
+    if ruckig is not None and ruckig_state is not None:
+        tgt_cfg = _make_ruckig_config(
+            ruckig_joint_names, last_target_group, ruckig.getDofs()
+        )
+        max_settle_steps = max(1, int(2.0 / dt))
+        for _ in range(max_settle_steps):
+            step = ruckig.update(ruckig_state, tgt_cfg)
+            ruckig_state = step.state
+            q_current = q_current.copy()
+            q_current[oink.q_indices] = step.state.positions
+            scene.setJointPositions(q_current)
+            trajectory.append(q_current.copy())
+            if step_callback is not None:
+                step_callback(q_current)
+            if step.status == RuckigStatus.Finished:
+                break
+
+    executed_ee_positions_by_frame = compute_end_effector_positions(
+        scene,
+        trajectory,
+        ee_frame_names,
+    )
+    final_ee_errors = {
+        ee: float(
+            np.linalg.norm(
+                executed_ee_positions_by_frame[ee][-1]
+                - sparse_target_positions_by_frame[ee][-1]
+            )
+        )
+        for ee in ee_frame_names
+    }
+    smoothness = compute_trajectory_smoothness(scene, trajectory, dt)
+
+    return {
+        "trajectory": trajectory,
+        "sparse_target_positions_by_frame": sparse_target_positions_by_frame,
+        "dense_target_positions_by_frame": dense_target_positions_by_frame,
+        "executed_ee_positions_by_frame": executed_ee_positions_by_frame,
+        "final_ee_errors": final_ee_errors,
+        "smoothness": smoothness,
+    }
+
+
 def main(
     model: str = "ur5",
     action_space: ActionSpace = "cartesian",
@@ -273,6 +583,9 @@ def main(
     singularity_threshold: float = 0.1,
     regularization: float = 1e-6,
     limit_acceleration: bool = False,
+    use_ruckig: bool = False,
+    ruckig_accel_scale: float = 1.0,
+    ruckig_jerk_scale: float = 1.0,
     sleep: bool = False,
     playback_speed: float = 1.0,
     host: str = "localhost",
@@ -294,6 +607,10 @@ def main(
         regularization: Tikhonov regularization passed to OInK.
         limit_acceleration: If true (and the model defines acceleration limits), add an OInK
             AccelerationLimit so the executed motion respects joint acceleration limits.
+        use_ruckig: If true, smooth executed joint commands through TrajectoryGeneratorRuckig
+            for jerk-limited motion (replaces OInK AccelerationLimit).
+        ruckig_accel_scale: Acceleration limit scale factor in (0, 1] when use_ruckig is true.
+        ruckig_jerk_scale: Jerk limit scale factor in (0, 1] when use_ruckig is true.
         sleep: If true, sleep between dense tracking steps while generating the trajectory.
         playback_speed: Playback speed multiplier for GUI animation.
         host: Viser host.
@@ -372,215 +689,49 @@ def main(
         raise ValueError(f"Model '{model}' has no configured end-effectors.")
     print(f"End-effectors: {ee_frame_names}")
 
-    # Both action spaces track their dense targets through one OInK solver with shared limit
-    # constraints, so the executed motion respects joint limits. Each adds its own tracking tasks.
-    oink = Oink(scene, joint_group)
-    num_variables = len(oink.v_indices)
-    print(f"Velocity variables: {num_variables}")
+    def _step_viz(q_cur: np.ndarray) -> None:
+        if sleep:
+            viz.display(q_cur)
+            time.sleep(dt)
 
-    v_max = np.hstack(
-        [scene.getJointInfo(name).limits.max_velocity for name in joint_names]
+    rollout = rollout_action_chunk(
+        scene=scene,
+        joint_group=joint_group,
+        model_data=model_data,
+        model_pin=model_pin,
+        q_start=q_start,
+        action_space=action_space,
+        chunk_horizon=chunk_horizon,
+        action_scale=action_scale,
+        segment_time=segment_time,
+        control_freq=control_freq,
+        task_gain=task_gain,
+        lm_damping=lm_damping,
+        singularity_threshold=singularity_threshold,
+        regularization=regularization,
+        limit_acceleration=limit_acceleration,
+        use_ruckig=use_ruckig,
+        ruckig_accel_scale=ruckig_accel_scale,
+        ruckig_jerk_scale=ruckig_jerk_scale,
+        step_callback=_step_viz if sleep else None,
     )
-    constraints = [
-        PositionLimit(oink, gain=1.0),
-        VelocityLimit(oink, dt, v_max),
-    ]
-
-    # Acceleration limit (opt-in): bounds the change in velocity between control steps. The
-    # rollout loops call setLastVelocity() and setTargetDisplacement() each iteration, so it
-    # also brakes toward the task target instead of overshooting it.
-    accel_limit = None
-    if limit_acceleration:
-        a_max = np.hstack(
-            [scene.getJointInfo(name).limits.max_acceleration for name in joint_names]
-        )
-        accel_limit = AccelerationLimit(oink, dt, a_max)
-        constraints.append(accel_limit)
-        print(f"Acceleration limit enabled (a_max={a_max}).")
-
-    if action_space == "cartesian":
-        # Regularize toward the start configuration at priority 2 so it is projected into
-        # the nullspace of the (priority 1) FrameTasks. This uses only the redundant DOFs
-        # the FrameTasks leave free and never sacrifices end-effector tracking.
-        joint_weights = np.full(num_variables, 1e-4)
-        config_options = ConfigurationTaskOptions(
-            task_gain=0.1, lm_damping=0.0, priority=2
-        )
-        config_task = ConfigurationTask(
-            oink,
-            q_start[oink.q_indices],
-            joint_weights,
-            config_options,
-        )
-
-        task_options = FrameTaskOptions(
-            position_cost=1.0,
-            orientation_cost=0.1,
-            task_gain=task_gain,
-            lm_damping=lm_damping,
-            singularity_threshold=singularity_threshold,
-        )
-
-        frame_tasks = []
-        for ee_frame_name in ee_frame_names:
-            goal = CartesianConfiguration()
-            goal.base_frame = model_data.base_link
-            goal.tip_frame = ee_frame_name
-            frame_tasks.append(FrameTask(oink, scene, goal, task_options))
-
-        sparse_cartesian_trajectory = make_mock_cartesian_trajectory(
-            scene,
-            q_start,
-            ee_frame_names,
-            chunk_horizon,
-            segment_time,
-            action_scale=action_scale,
-        )
-        dense_cartesian_trajectory = interpolateCartesianTrajectory(
-            sparse_cartesian_trajectory,
-            dt,
-        )
-
-        sparse_target_positions_by_frame = compute_cartesian_trajectory_positions(
-            sparse_cartesian_trajectory
-        )
-        dense_target_positions_by_frame = compute_cartesian_trajectory_positions(
-            dense_cartesian_trajectory
-        )
-
-        tasks = [*frame_tasks, config_task]
-
-    else:  # Joint action space
-        joint_group_info = scene.getJointGroupInfo(joint_group)
-        joint_velocity_indices = np.asarray(joint_group_info.v_indices)
-
-        sparse_targets = make_mock_joint_targets(
-            scene,
-            q_start,
-            joint_velocity_indices,
-            model_pin.nv,
-            chunk_horizon,
-            action_scale=action_scale,
-        )
-        sparse_trajectory = JointTrajectory()
-        sparse_trajectory.times = [
-            idx * segment_time for idx in range(len(sparse_targets))
-        ]
-        sparse_trajectory.positions = sparse_targets
-
-        dense_targets = interpolateJointTrajectory(scene, sparse_trajectory, dt)
-
-        sparse_target_positions_by_frame = compute_end_effector_positions(
-            scene, sparse_targets, ee_frame_names
-        )
-        dense_target_positions_by_frame = compute_end_effector_positions(
-            scene, dense_targets, ee_frame_names
-        )
-
-        # Track the dense joint targets through OInK instead of playing them back
-        # directly. A ConfigurationTask follows the interpolated joint target each
-        # control step, while the shared PositionLimit + VelocityLimit constraints
-        # keep the executed motion within limits.
-        joint_weights = np.ones(num_variables)
-        config_options = ConfigurationTaskOptions(
-            task_gain=task_gain, lm_damping=lm_damping
-        )
-        config_task = ConfigurationTask(
-            oink,
-            q_start[oink.q_indices],
-            joint_weights,
-            config_options,
-        )
-        tasks = [config_task]
+    trajectory = rollout["trajectory"]
+    sparse_target_positions_by_frame = rollout["sparse_target_positions_by_frame"]
+    dense_target_positions_by_frame = rollout["dense_target_positions_by_frame"]
+    executed_ee_positions_by_frame = rollout["executed_ee_positions_by_frame"]
+    smooth = rollout["smoothness"]
 
     print(f"Sparse targets: {len(sparse_target_positions_by_frame[ee_frame_names[0]])}")
     print(f"Dense targets:  {len(dense_target_positions_by_frame[ee_frame_names[0]])}")
-
-    # Trajectory rollout starts from the fixed start configuration
-    scene.setJointPositions(q_start)
-
-    if action_space == "cartesian":
-        q_current = q_start.copy()
-        trajectory = [q_current.copy()]
-        delta_q = np.zeros(num_variables, dtype=float)
-        # Non-group indices are always zero; only group indices are written each step.
-        delta_q_full = np.zeros(model_pin.nv, dtype=float)
-
-        for idx in range(len(dense_cartesian_trajectory.times)):
-            loop_start = time.time()
-
-            # Trajectory targets are authored in the world frame, but each FrameTask
-            # expects its target in the task's base frame. Convert using the base frame's
-            # current world pose (identity when base_frame is "universe").
-            base_T_world = np.linalg.inv(
-                scene.forwardKinematics(q_current, model_data.base_link)
-            )
-            for frame_task, frame_tforms in zip(
-                frame_tasks, dense_cartesian_trajectory.tforms
-            ):
-                frame_task.setTargetFrameTransform(base_T_world @ frame_tforms[idx])
-
-            # Center the acceleration bound on the previous step's velocity (delta_q / dt).
-            if accel_limit is not None:
-                accel_limit.setLastVelocity(delta_q / dt)
-
-            try:
-                oink.solveIk(q_current, tasks, constraints, delta_q, regularization)
-            except RuntimeError as exc:
-                print(f"Warning: OInK failed at dense step {idx}: {exc}")
-                delta_q[:] = 0.0
-
-            delta_q_full[oink.v_indices] = delta_q
-            q_current = scene.integrate(q_current, delta_q_full)
-            scene.setJointPositions(q_current)
-            trajectory.append(q_current.copy())
-
-            if sleep:
-                viz.display(q_current)
-                elapsed = time.time() - loop_start
-                time.sleep(max(0.0, dt - elapsed))
-
-    else:
-        q_current = q_start.copy()
-        trajectory = [q_current.copy()]
-        delta_q = np.zeros(num_variables, dtype=float)
-        # Non-group indices are always zero; only group indices are written each step.
-        delta_q_full = np.zeros(model_pin.nv, dtype=float)
-
-        for idx in range(len(dense_targets)):
-            loop_start = time.time()
-
-            # Retarget the ConfigurationTask to the current dense joint waypoint.
-            config_task.setTargetConfiguration(dense_targets[idx][oink.q_indices])
-
-            # Center the acceleration bound on the previous step's velocity (delta_q / dt).
-            if accel_limit is not None:
-                accel_limit.setLastVelocity(delta_q / dt)
-
-            try:
-                oink.solveIk(q_current, tasks, constraints, delta_q, regularization)
-            except RuntimeError as exc:
-                print(f"Warning: OInK failed at dense step {idx}: {exc}")
-                delta_q[:] = 0.0
-
-            delta_q_full[oink.v_indices] = delta_q
-            q_current = scene.integrate(q_current, delta_q_full)
-            scene.setJointPositions(q_current)
-            trajectory.append(q_current.copy())
-
-            if sleep:
-                viz.display(q_current)
-                elapsed = time.time() - loop_start
-                time.sleep(max(0.0, dt - elapsed))
-
     print("Finished tracking action chunk.")
     print(f"Generated trajectory with {len(trajectory)} configurations.")
-
-    executed_ee_positions_by_frame = compute_end_effector_positions(
-        scene,
-        trajectory,
-        ee_frame_names,
+    print(
+        f"Smoothness: peak_vel={smooth['peak_vel']:.3f} rad/s, "
+        f"peak_acc={smooth['peak_acc']:.3f} rad/s^2, "
+        f"peak_jerk={smooth['peak_jerk']:.3f} rad/s^3"
     )
+    for ee, err in rollout["final_ee_errors"].items():
+        print(f"Final EE error ({ee}): {err:.4f} m")
 
     trace_colors = [
         (0, 80, 255),
