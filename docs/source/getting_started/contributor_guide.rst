@@ -41,6 +41,9 @@ The size of a configuration (``nq``) and the size of velocities, accelerations, 
 Don't assume they match.
 Everything uses SI units and radians.
 
+Any new approach should support all major joint types, including continuous, planar, and floating joints.
+Pinocchio has the tools to help with this, such as ``pinocchio::integrate`` and ``pinocchio::difference``.
+
 Recoverable errors are returned as ``tl::expected<T, std::string>``, and exceptions are reserved for violated constructor or setup invariants.
 If something goes wrong, please don't return placeholder data or silently skip a step.
 
