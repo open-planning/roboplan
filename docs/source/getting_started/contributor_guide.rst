@@ -35,15 +35,19 @@ A helpful CI check will tell you if the stub files don't agree.
 Coding Conventions
 ------------------
 
-- **Dimensions:** use ``nq`` for the size of configurations and ``nv`` for velocities, accelerations, and Jacobian columns.
-  Do not assume they are equal (e.g., for continuous joints or floating bases).
-  Use SI units and radians everywhere.
-- **Error handling:** recoverable failures return ``tl::expected<T, std::string>``.
-  Reserve exceptions for violated constructor or setup invariants.
-  Fail loudly: never return placeholder data or silently skip a step.
-- **Dependencies:** a new third-party dependency (``FetchContent``, ``find_package``, or vendored) should be discussed with the maintainers first.
-  As a rule of thumb, it should be easily available on conda-forge or the ROS buildfarm, so that users can avoid source builds.
-- **Tests:** do not weaken a tolerance or assertion to make a test pass, and cover error paths and boundary cases.
+A few conventions that are easy to miss when reading the code.
+
+The size of a configuration (``nq``) and the size of velocities, accelerations, and Jacobian columns (``nv``) are not always the same, for example when a model has continuous joints.
+Don't assume they match.
+Everything uses SI units and radians.
+
+Recoverable errors are returned as ``tl::expected<T, std::string>``, and exceptions are reserved for violated constructor or setup invariants.
+If something goes wrong, please don't return placeholder data or silently skip a step.
+
+Before adding a new third-party dependency (via ``FetchContent``, ``find_package``, or vendored), please check with the maintainers first.
+As a rule of thumb, it should be easily available on conda-forge or the ROS buildfarm, so that users can avoid building from source.
+
+Finally, don't loosen a tolerance or assertion just to get a test to pass, and make sure to test error paths and boundary cases too.
 
 
 Running Tests and Generating Documentation
@@ -54,6 +58,7 @@ Of course, you should add your own tests and documentation depending on what you
 When adding unit tests, ensure you test both the C++ and Python sides (Coding Assistants are great at porting tests over to other languages).
 
 Testing instructions for each installation workflow are on the :doc:`Installation </getting_started/installation>` page.
+The same page covers running the linters and ``clang-tidy``, which CI also checks.
 
 If you are making changes that you think could affect the examples, we also recommend manually running the relevant examples to check that they still work.
 (Or even better, if you have ideas for automatically testing all the examples, that would be a great contribution!)
@@ -87,8 +92,8 @@ When you submit a pull request, you can also access the built documentation from
 Pull Requests
 -------------
 
-Pull requests are squash-merged and the title becomes the changelog entry, so keep it short and imperative (e.g., "Add ...").
-Do not edit ``CHANGELOG.rst``; it is generated at release time.
+Pull requests are squash-merged and the title becomes the changelog entry, so please keep it short and imperative (e.g., "Add ...").
+There is no need to edit ``CHANGELOG.rst``, since it is generated at release time.
 
 
 On Coding Assistant Usage
@@ -103,6 +108,3 @@ When interacting with maintainers through Git issues or pull requests, please re
 
 As a general rule, if it will take reviewers more effort to review your code and/or responses than it took you to generate them, please reconsider your level of effort.
 The maintainers will close contributions that are obviously AI generated without verification or consideration for maintainers.
-
-The repository also contains ``AGENTS.md`` files with instructions for coding assistants.
-They link back to this guide instead of repeating it.
