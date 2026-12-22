@@ -16,12 +16,14 @@ cmeel drives the native build with `-j$CMEEL_JOBS`, which defaults to 4. Raise i
 export CMEEL_JOBS=$(nproc)
 ```
 
-Build the two pure-Python wheels first so the compiled packages can resolve them:
+Build the pure wheels first so the compiled packages can resolve them.
+`roboplan_example_models_data` holds the model files, so they are uploaded once rather than in every `roboplan-example-models` wheel:
 
 ```bash
 mkdir -p wheelhouse
 uv build --wheel --out-dir wheelhouse roboplan_common
 uv build --wheel --out-dir wheelhouse roboplan
+uv build --wheel --out-dir wheelhouse roboplan_example_models_data
 ```
 
 Then build the compiled packages in dependency order.

@@ -96,8 +96,12 @@ install(
   INCLUDES
   DESTINATION include)
 
-# Install all the models.
-install(DIRECTORY models DESTINATION share/roboplan_example_models)
+# Install all the models. The PyPI wheels turn this off and get them from the
+# roboplan-example-models-data wheel instead.
+option(INSTALL_MODELS "Install the example models" ON)
+if(INSTALL_MODELS)
+  install(DIRECTORY models DESTINATION share/roboplan_example_models)
+endif()
 
 # Build the Python bindings by default (for the cmeel wheel, colcon, and pixi).
 # Override with -DBUILD_PYTHON_BINDINGS=OFF for a pure C++ build.
