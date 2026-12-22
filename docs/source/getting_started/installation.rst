@@ -156,6 +156,16 @@ To lint the code:
 
     pixi run lint
 
+To run ``clang-tidy`` (naming and static checks, also run in CI), build first so that ``build/compile_commands.json`` exists:
+
+::
+
+    # Check all packages, or only a specific one
+    pixi run -e default clang-tidy [PACKAGE_NAME]
+
+    # Apply automatic fixes
+    pixi run -e default clang-tidy-fix [PACKAGE_NAME]
+
 Build with AddressSanitizer (ASan)
 
 ::
