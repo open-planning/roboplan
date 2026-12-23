@@ -2,6 +2,7 @@
 #include <stdexcept>
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <Eigen/Dense>
@@ -549,6 +550,58 @@ TEST_F(CartesianPlannerTest, RejectsBadSeedSize) {
 
   const auto result = planner.plan(path, q_start);
   ASSERT_FALSE(result.has_value());
+}
+
+TEST_F(CartesianPlannerTest, ValidateRejectsInvalidOptions) {
+  EXPECT_TRUE(CartesianPlannerOptions{}.validate().has_value());
+
+  const auto expect_invalid = [](const CartesianPlannerOptions& options,
+                                 const std::string& message) {
+    const auto result = options.validate();
+    ASSERT_FALSE(result.has_value()) << message;
+    EXPECT_EQ(result.error(), message);
+  };
+  for (const double bad : {0.0, -0.01}) {
+    CartesianPlannerOptions options;
+    options.dt = bad;
+    expect_invalid(options, "dt must be strictly positive.");
+    options = {};
+    options.position_tolerance = bad;
+    expect_invalid(options,
+                   "position_tolerance and orientation_tolerance must be strictly positive.");
+    options = {};
+    options.orientation_tolerance = bad;
+    expect_invalid(options,
+                   "position_tolerance and orientation_tolerance must be strictly positive.");
+  }
+  for (const double bad : {0.0, -0.1, 1.1}) {
+    CartesianPlannerOptions options;
+    options.velocity_scale = bad;
+    expect_invalid(options, "velocity_scale must be in the interval (0, 1].");
+    options = {};
+    options.acceleration_scale = bad;
+    expect_invalid(options, "acceleration_scale must be in the interval (0, 1].");
+  }
+  CartesianPlannerOptions options;
+  options.corner_tolerance = -0.01;
+  expect_invalid(options, "corner_tolerance must be non-negative.");
+  options.corner_tolerance = 0.0;
+  EXPECT_TRUE(options.validate().has_value());
+}
+
+TEST_F(CartesianPlannerTest, PlanRejectsInvalidOptions) {
+  CartesianPlannerOptions options;
+  options.group_name = kGroup;
+  options.velocity_scale = 1.5;
+  CartesianPathPlanner planner(scene_, options);
+
+  JointConfiguration q_start;
+  q_start.positions = scene_->getCurrentJointPositions();
+  const CartesianPath path = makeLinePath(q_start.positions, 2, 0.02);
+
+  const auto result = planner.plan(path, q_start);
+  ASSERT_FALSE(result.has_value());
+  EXPECT_EQ(result.error(), "velocity_scale must be in the interval (0, 1].");
 }
 
 TEST_F(CartesianPlannerTest, RejectsPathInCollisionInBothSpeedModes) {
