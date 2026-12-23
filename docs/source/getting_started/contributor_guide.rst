@@ -18,6 +18,13 @@ There are exceptions; for example, if you're making Python-specific utilities fo
 The Python bindings source code can be found in the ``bindings`` subfolder for each package.
 When you build the project, the bindings should also be built automatically.
 
+Bound methods and functions keep their C++ names (camelCase), and bound data members keep their snake_case names.
+Return results by value, and convert ``tl::expected`` results with ``unwrap_expected()`` (from ``roboplan_bindings/expected.hpp``) so that errors raise a ``RuntimeError`` in Python.
+Release the GIL (``nanobind::call_guard<nanobind::gil_scoped_release>()``) around long-running calls such as planning.
+
+Python tests live in ``<package>/bindings/test/test_*.py`` and load robot models through ``roboplan.example_models``.
+Register them with ``ament_add_pytest_test`` in ``bindings/test/CMakeLists.txt`` so colcon runs them too; ``roboplan_rrt/bindings/test`` is a good template.
+
 ``nanobind`` has the ability to `generate stub files <https://nanobind.readthedocs.io/en/latest/typing.html#stub-generation>`_ for type checking and IDE integration.
 Depending on how you build the project, these stub files may be symbolic links or use a different version of ``nanobind`` than what we standardize on.
 The best way of making sure the stubs are up to date is by using Pixi:
@@ -49,8 +56,30 @@ If something goes wrong, please don't return placeholder data or silently skip a
 
 Before adding a new third-party dependency (via ``FetchContent``, ``find_package``, or vendored), please check with the maintainers first.
 As a rule of thumb, it should be easily available on conda-forge or the ROS buildfarm, so that users can avoid building from source.
+``pixi run lint`` checks each package's dependencies against the allowlist in ``scripts/check_package_rules.py``, along with the binding and test rules above.
+
+When calling Pinocchio, ProxSuite, Eigen, or toppra, check the signature in the installed headers (e.g., ``.pixi/envs/default/include``) rather than relying on memory.
 
 Finally, don't loosen a tolerance or assertion just to get a test to pass, and make sure to test error paths and boundary cases too.
+New options should be validated like the existing ones, with a test for each bound.
+
+
+Package Notes
+-------------
+
+Invariants that are easy to break when changing a specific package.
+
+- ``roboplan_rrt``: RRT-Connect, RRT*, and ``fast_return`` are combinable ``RRTOptions`` on the single ``RRT`` class.
+  nanoflann is a private dependency and must not appear in the public headers.
+- ``roboplan_toppra``: spline fitting modes are ``SplineFittingMode`` values on the single ``PathParameterizerTOPPRA`` class.
+  Upstream toppra types appear in ``toppra.hpp``, so changing them changes the public API.
+- ``roboplan_oink``: ProxSuite is a private dependency and must not appear in the public headers.
+  ``Oink`` and each barrier use their own ``pinocchio::Data`` (through a ``SceneContext``), never the ``Scene``'s.
+  Only warm start ProxQP from a successful solve.
+  A new task, constraint, or barrier needs a registered C++ test, a binding, and Python test coverage.
+- ``roboplan_cartesian_planning``: depends on ``roboplan_oink`` and ``roboplan_toppra``, not ``roboplan_simple_ik``.
+  The OInK solver and TOPP-RA parameterizer are built once in the constructor and reused across ``plan()`` calls.
+  Extend the existing retry loops in ``cartesian_path_planner.cpp`` rather than adding new retry layers.
 
 
 Running Tests and Generating Documentation

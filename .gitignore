@@ -4,7 +4,9 @@
 **/log/
 .sccache/
 
-.claude
+.claude/*
+!.claude/skills
+.agents/skills/.system/
 .vscode
 
 # pixi environments
