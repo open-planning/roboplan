@@ -1,0 +1,3 @@
+# Dependency changes need maintainer review.
+package.xml @sea-bass @eholum
+pyproject.toml @sea-bass @eholum
