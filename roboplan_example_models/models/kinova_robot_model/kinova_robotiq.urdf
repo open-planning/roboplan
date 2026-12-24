@@ -29,7 +29,7 @@
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/visual/base_link.dae"/>
+        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/collision/base_link.STL"/>
       </geometry>
     </collision>
   </link>
@@ -51,7 +51,7 @@
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/visual/shoulder_link.dae"/>
+        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/collision/shoulder_link.STL"/>
       </geometry>
     </collision>
   </link>
@@ -80,7 +80,7 @@
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/visual/half_arm_1_link.dae"/>
+        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/collision/half_arm_1_link.STL"/>
       </geometry>
     </collision>
   </link>
@@ -109,7 +109,7 @@
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/visual/half_arm_2_link.dae"/>
+        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/collision/half_arm_2_link.STL"/>
       </geometry>
     </collision>
   </link>
@@ -138,7 +138,7 @@
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/visual/forearm_link.dae"/>
+        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/collision/forearm_link.STL"/>
       </geometry>
     </collision>
   </link>
@@ -167,7 +167,7 @@
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/visual/spherical_wrist_1_link.dae"/>
+        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/collision/spherical_wrist_1_link.STL"/>
       </geometry>
     </collision>
   </link>
@@ -196,7 +196,7 @@
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/visual/spherical_wrist_2_link.dae"/>
+        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/collision/spherical_wrist_2_link.STL"/>
       </geometry>
     </collision>
   </link>
@@ -225,7 +225,7 @@
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/visual/bracelet_no_vision_link.dae"/>
+        <mesh filename="package://roboplan_example_models/models/kinova_robot_model/meshes/collision/bracelet_no_vision_link.STL"/>
       </geometry>
     </collision>
   </link>

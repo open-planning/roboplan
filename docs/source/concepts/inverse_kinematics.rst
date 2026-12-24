@@ -702,4 +702,4 @@ While collision avoidance during solves is opt-in through a ``SelfCollisionBarri
    )  # raises RuntimeError if no solution is found
 
 A hard ``RelativePoseConstraint`` pulls a random restart back onto its manifold, so a bimanual grasp can be solved with one goal task for one hand and the constraint holding the other.
-``fast_return=False`` keeps iterating past the tolerances while the error still improves; the Cartesian planner uses this to resolve each path sample to the solver's precision.
+``fast_return=False`` keeps iterating past the tolerances while the error still improves; the Cartesian planner leaves the default ``fast_return=True`` so that each dense path sample stops as soon as it is within tolerance, since further iterations can move a redundant arm far in joint space near a singularity.

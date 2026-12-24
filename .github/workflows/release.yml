@@ -29,6 +29,7 @@ jobs:
           - roboplan-common
           - roboplan-core
           - roboplan-example-models
+          - roboplan-example-models-data
           - roboplan-oink
           - roboplan-rrt
           - roboplan-simple-ik
