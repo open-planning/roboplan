@@ -107,6 +107,7 @@ However, be advised that *you are ultimately responsible for your code*.
 Please make sure you aren't just "vibe coding" changes without reviewing your work first.
 
 Additionally, you should keep in mind the human maintainers and/or reviewers looking at your code.
+Pull requests that are clearly automated by LLM agents scraping GitHub for open issues will be immediately rejected.
 When interacting with maintainers through Git issues or pull requests, please refrain from copying feedback and pasting back blatantly AI-generated responses.
 
 As a general rule, if it will take reviewers more effort to review your code and/or responses than it took you to generate them, please reconsider your level of effort.
