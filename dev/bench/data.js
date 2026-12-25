@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797968484368,
+  "lastUpdate": 1798243139652,
   "repoUrl": "https://github.com/open-planning/roboplan",
   "entries": {
     "Benchmark": [
@@ -8967,6 +8967,233 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.08737940211455132",
             "extra": "mean: 207.67516949999845 msec\nrounds: 10"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "4603398+sea-bass@users.noreply.github.com",
+            "name": "Sebastian Castro",
+            "username": "sea-bass"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ce948174ac141d5da8b81d2378416bd6075e33f6",
+          "message": "Addendum to expectations for AI-generated code submissions (#441)",
+          "timestamp": "2026-12-25T18:38:39-05:00",
+          "tree_id": "1c4ae4357a3877952a2b739787b0796f1438b919",
+          "url": "https://github.com/open-planning/roboplan/commit/ce948174ac141d5da8b81d2378416bd6075e33f6"
+        },
+        "date": 1798243138529,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/test_benchmark_cartesian_planning.py::test_benchmark_cartesian_planning[ur5-CartesianSpeedMode.Bounded]",
+            "value": 1405.781727396953,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00001645022635502603",
+            "extra": "mean: 711.3479856162821 usec\nrounds: 1460"
+          },
+          {
+            "name": "benchmarks/test_benchmark_cartesian_planning.py::test_benchmark_cartesian_planning[ur5-CartesianSpeedMode.TimeOptimal]",
+            "value": 923.8327496789744,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00002739935679253752",
+            "extra": "mean: 1.0824470125653083 msec\nrounds: 955"
+          },
+          {
+            "name": "benchmarks/test_benchmark_oink.py::test_benchmark_oink_solve[so101]",
+            "value": 5941.941547400636,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000005801893674973588",
+            "extra": "mean: 168.29515942267392 usec\nrounds: 6097"
+          },
+          {
+            "name": "benchmarks/test_benchmark_scene.py::test_benchmark_has_collisions[so101-no_obstacles]",
+            "value": 335.38965050422155,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0009636314666040232",
+            "extra": "mean: 2.981606613372266 msec\nrounds: 688"
+          },
+          {
+            "name": "benchmarks/test_benchmark_scene.py::test_benchmark_has_collisions[dual-no_obstacles]",
+            "value": 595.6655454719181,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0002431106307737009",
+            "extra": "mean: 1.6787944301994946 msec\nrounds: 702"
+          },
+          {
+            "name": "benchmarks/test_benchmark_cartesian_planning.py::test_benchmark_cartesian_planning[franka-CartesianSpeedMode.Bounded]",
+            "value": 951.2649295074589,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00008443924353233958",
+            "extra": "mean: 1.0512318587396834 msec\nrounds: 984"
+          },
+          {
+            "name": "benchmarks/test_benchmark_cartesian_planning.py::test_benchmark_cartesian_planning[franka-CartesianSpeedMode.TimeOptimal]",
+            "value": 646.3656403601244,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000019999837872325414",
+            "extra": "mean: 1.547111940298756 msec\nrounds: 670"
+          },
+          {
+            "name": "benchmarks/test_benchmark_oink.py::test_benchmark_oink_solve[kinova]",
+            "value": 2348.9874456601756,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00007348284841614708",
+            "extra": "mean: 425.7153446467029 usec\nrounds: 2475"
+          },
+          {
+            "name": "benchmarks/test_benchmark_scene.py::test_benchmark_has_collisions[dual-with_obstacles]",
+            "value": 659.955937276312,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00007675116707813498",
+            "extra": "mean: 1.5152526759999696 msec\nrounds: 750"
+          },
+          {
+            "name": "benchmarks/test_benchmark_scene.py::test_benchmark_has_collisions[so101-with_obstacles]",
+            "value": 384.8426966355184,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000988159813832332",
+            "extra": "mean: 2.5984642783726577 msec\nrounds: 934"
+          },
+          {
+            "name": "benchmarks/test_benchmark_cartesian_planning.py::test_benchmark_cartesian_planning[stretch-CartesianSpeedMode.Bounded]",
+            "value": 91.81968100776186,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00015123902768182597",
+            "extra": "mean: 10.890911284210043 msec\nrounds: 95"
+          },
+          {
+            "name": "benchmarks/test_benchmark_cartesian_planning.py::test_benchmark_cartesian_planning[stretch-CartesianSpeedMode.TimeOptimal]",
+            "value": 37.42947663597931,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0003186552704826076",
+            "extra": "mean: 26.716911105263595 msec\nrounds: 38"
+          },
+          {
+            "name": "benchmarks/test_benchmark_oink.py::test_benchmark_oink_solve[ur5]",
+            "value": 3355.5217207115875,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000005585234900348773",
+            "extra": "mean: 298.01624999999564 usec\nrounds: 3484"
+          },
+          {
+            "name": "benchmarks/test_benchmark_cartesian_planning.py::test_benchmark_cartesian_planning[tiago_pro-CartesianSpeedMode.Bounded]",
+            "value": 102.74250208835225,
+            "unit": "iter/sec",
+            "range": "stddev: 0.001214086193076826",
+            "extra": "mean: 9.733070342593576 msec\nrounds: 108"
+          },
+          {
+            "name": "benchmarks/test_benchmark_cartesian_planning.py::test_benchmark_cartesian_planning[tiago_pro-CartesianSpeedMode.TimeOptimal]",
+            "value": 58.60858892991493,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0007969993013467599",
+            "extra": "mean: 17.06234560937503 msec\nrounds: 64"
+          },
+          {
+            "name": "benchmarks/test_benchmark_oink.py::test_benchmark_oink_solve[franka]",
+            "value": 2784.024709027232,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00000985186394475547",
+            "extra": "mean: 359.1922143354147 usec\nrounds: 2874"
+          },
+          {
+            "name": "benchmarks/test_benchmark_oink.py::test_benchmark_oink_solve[dual]",
+            "value": 1874.4523968242077,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00002101564743008504",
+            "extra": "mean: 533.4891415190114 usec\nrounds: 1922"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt[so101]",
+            "value": 13.929128647463964,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05452047746682319",
+            "extra": "mean: 71.79199972297386 msec\nrounds: 296"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt_connect[so101]",
+            "value": 42.613128957622926,
+            "unit": "iter/sec",
+            "range": "stddev: 0.013011607595593359",
+            "extra": "mean: 23.466946090592423 msec\nrounds: 287"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt[kinova]",
+            "value": 11.74336413076341,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05238128239486911",
+            "extra": "mean: 85.15447437930993 msec\nrounds: 29"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt_connect[kinova]",
+            "value": 40.881653710548704,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01304068145680143",
+            "extra": "mean: 24.46085002040829 msec\nrounds: 245"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt[ur5]",
+            "value": 0.25644562260190334,
+            "unit": "iter/sec",
+            "range": "stddev: 6.185988428431334",
+            "extra": "mean: 3.899462154409096 sec\nrounds: 44"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt_connect[ur5]",
+            "value": 3.465486824926602,
+            "unit": "iter/sec",
+            "range": "stddev: 0.49667211170532777",
+            "extra": "mean: 288.55974658659386 msec\nrounds: 179"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt[franka]",
+            "value": 30.97939997095941,
+            "unit": "iter/sec",
+            "range": "stddev: 0.016635105351487142",
+            "extra": "mean: 32.27951480459325 msec\nrounds: 87"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt_connect[franka]",
+            "value": 101.91995838057564,
+            "unit": "iter/sec",
+            "range": "stddev: 0.003228172318929103",
+            "extra": "mean: 9.811620961087288 msec\nrounds: 257"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt[dual]",
+            "value": 0.24421217894783095,
+            "unit": "iter/sec",
+            "range": "stddev: 6.594631976126765",
+            "extra": "mean: 4.094799875699982 sec\nrounds: 10"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt_connect[dual]",
+            "value": 52.91238980150407,
+            "unit": "iter/sec",
+            "range": "stddev: 0.006499989652948618",
+            "extra": "mean: 18.8991652758722 msec\nrounds: 87"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt[tiago_pro]",
+            "value": 0.30072131569613586,
+            "unit": "iter/sec",
+            "range": "stddev: 4.79702817104403",
+            "extra": "mean: 3.325337938500013 sec\nrounds: 10"
+          },
+          {
+            "name": "benchmarks/test_benchmark_rrt.py::test_benchmark_rrt_connect[tiago_pro]",
+            "value": 7.046777813842064,
+            "unit": "iter/sec",
+            "range": "stddev: 0.06674383941773987",
+            "extra": "mean: 141.90883073334436 msec\nrounds: 15"
           }
         ]
       }
