@@ -41,5 +41,16 @@ target_include_directories(
   example_cartesian_planning PRIVATE ${CMAKE_CURRENT_BINARY_DIR}
                                      ${CMAKE_CURRENT_SOURCE_DIR})
 
+add_executable(example_urdf_without_srdf example_urdf_without_srdf.cpp)
+target_link_libraries(
+  example_urdf_without_srdf
+  PRIVATE roboplan_example_models::roboplan_example_models
+          roboplan_rrt::roboplan_rrt roboplan_toppra::roboplan_toppra)
+set_property(TARGET example_urdf_without_srdf PROPERTY CXX_STANDARD 20)
+target_include_directories(
+  example_urdf_without_srdf PRIVATE ${CMAKE_CURRENT_BINARY_DIR}
+                                    ${CMAKE_CURRENT_SOURCE_DIR})
+
 install(TARGETS example_scene example_ik example_oink example_rrt
-                example_cartesian_planning DESTINATION lib/roboplan_examples)
+                example_cartesian_planning example_urdf_without_srdf
+        DESTINATION lib/roboplan_examples)

@@ -15,4 +15,5 @@ install(
            example_scene.py
            example_teleop.py
            example_tiago_pro_handover.py
+           example_urdf_without_srdf.py
   DESTINATION lib/roboplan_examples)
