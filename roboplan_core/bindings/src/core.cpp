@@ -618,6 +618,18 @@ void init_core_path_utils(nanobind::module_& m) {
         "collision scratch, so it is not safe to call concurrently on one Scene.",
         "scene"_a, "q_start"_a, "q_end"_a, "max_step_size"_a, "bisection"_a = false,
         "check_endpoints"_a = true);
+  m.def(
+      "hasCollisionsAlongPath",
+      [](const SceneContext& context, const Eigen::VectorXd& q_start, const Eigen::VectorXd& q_end,
+         const double max_step_size, const bool bisection, const bool check_endpoints) {
+        return hasCollisionsAlongPath(context.getScene(), context, q_start, q_end, max_step_size,
+                                      bisection, check_endpoints);
+      },
+      nanobind::call_guard<nanobind::gil_scoped_release>(),
+      "Checks collisions along a specified configuration space path, using a SceneContext's own "
+      "scratch. Safe to call concurrently, with one context per thread.",
+      "context"_a, "q_start"_a, "q_end"_a, "max_step_size"_a, "bisection"_a = false,
+      "check_endpoints"_a = true);
   m.def("computePathLength", unwrap_expected(&computePathLength),
         "Computes the total configuration-space length of a joint path.", "scene"_a, "group_name"_a,
         "path"_a);

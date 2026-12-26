@@ -82,10 +82,15 @@ public:
   /// @param q_reference The full joint positions of the joints outside the group, used to
   /// collision check the fitted path (all modes but Hermite). If nullopt, the current joint
   /// positions are used.
+  /// @param start_velocity The group's joint velocities at the first waypoint, for replanning
+  /// while moving. If set, the path first continues straight along it for the stopping distance,
+  /// and then is a cubic spline through the remaining waypoints, whatever the mode. Generation
+  /// fails if that path collides.
   /// @return The trajectory if successful, else a string describing the error.
   tl::expected<JointTrajectory, std::string>
   generate(const JointPath& path, const TOPPRAOptions& options = {},
-           const std::optional<Eigen::VectorXd>& q_reference = std::nullopt);
+           const std::optional<Eigen::VectorXd>& q_reference = std::nullopt,
+           const std::optional<Eigen::VectorXd>& start_velocity = std::nullopt);
 
 private:
   /// @brief Helper function to convert the raw joint path to TOPP-RA compatible position vectors.
@@ -102,9 +107,11 @@ private:
   /// intermediate waypoints are passed through smoothly, but could deviate from the original path
   /// and therefore lead to collisions.
   /// @param path_pos_vecs The joint path position vectors.
+  /// @param straight_start If true, the first segment is a straight line that the spline through
+  /// the remaining points continues from.
   /// @return The resulting cubic spline.
   std::shared_ptr<toppra::PiecewisePolyPath>
-  generateCubicSpline(const toppra::Vectors& path_pos_vecs);
+  generateCubicSpline(const toppra::Vectors& path_pos_vecs, bool straight_start = false);
 
   /// @brief Helper function to extract a cubic Hermite spline from a joint path.
   /// @details This enforces zero velocity and acceleration at all waypoints, meaning the desired
