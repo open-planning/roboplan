@@ -31,6 +31,14 @@ set_property(TARGET example_rrt PROPERTY CXX_STANDARD 20)
 target_include_directories(example_rrt PRIVATE ${CMAKE_CURRENT_BINARY_DIR}
                                                ${CMAKE_CURRENT_SOURCE_DIR})
 
+add_executable(example_ruckig example_ruckig.cpp)
+target_link_libraries(
+  example_ruckig PRIVATE roboplan_example_models::roboplan_example_models
+                         roboplan_ruckig::roboplan_ruckig)
+set_property(TARGET example_ruckig PROPERTY CXX_STANDARD 20)
+target_include_directories(example_ruckig PRIVATE ${CMAKE_CURRENT_BINARY_DIR}
+                                                  ${CMAKE_CURRENT_SOURCE_DIR})
+
 add_executable(example_cartesian_planning example_cartesian_planning.cpp)
 target_link_libraries(
   example_cartesian_planning
@@ -41,5 +49,5 @@ target_include_directories(
   example_cartesian_planning PRIVATE ${CMAKE_CURRENT_BINARY_DIR}
                                      ${CMAKE_CURRENT_SOURCE_DIR})
 
-install(TARGETS example_scene example_ik example_oink example_rrt
+install(TARGETS example_scene example_ik example_oink example_rrt example_ruckig
                 example_cartesian_planning DESTINATION lib/roboplan_examples)

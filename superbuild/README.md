@@ -31,7 +31,7 @@ Then build the compiled packages in dependency order.
 
 ```bash
 for pkg in roboplan_core roboplan_example_models roboplan_oink roboplan_rrt \
-           roboplan_simple_ik roboplan_toppra roboplan_cartesian_planning; do
+           roboplan_simple_ik roboplan_toppra roboplan_ruckig roboplan_cartesian_planning; do
   uv build --wheel --find-links wheelhouse --out-dir wheelhouse "$pkg"
 done
 ```
@@ -55,6 +55,7 @@ import roboplan.simple_ik
 import roboplan.optimal_ik
 import roboplan.rrt
 import roboplan.toppra
+import roboplan.ruckig
 import roboplan.cartesian_planning
 print("roboplan imports ok")
 PY

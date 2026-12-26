@@ -16,6 +16,7 @@ autoapi_dirs = [
     "../../roboplan_rrt/bindings/python",
     "../../roboplan_simple_ik/bindings/python",
     "../../roboplan_toppra/bindings/python",
+    "../../roboplan_ruckig/bindings/python",
     "../../roboplan_cartesian_planning/bindings/python",
 ]
 
@@ -97,6 +98,7 @@ breathe_package_dirs = {
     "roboplan_simple_ik": "roboplan_simple_ik",
     "roboplan_oink": "roboplan_oink",
     "roboplan_toppra": "roboplan_toppra",
+    "roboplan_ruckig": "roboplan_ruckig",
     "roboplan_cartesian_planning": "roboplan_cartesian_planning",
 }
 

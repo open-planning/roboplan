@@ -45,6 +45,7 @@ from pynput import keyboard
 
 from roboplan.core import (
     CartesianConfiguration,
+    JointConfiguration,
     Scene,
     loadJointLimitsConfig,
     loadUrdfSceneDescriptionFromXml,
@@ -59,6 +60,12 @@ from roboplan.optimal_ik import (
     Oink,
     PositionLimit,
     VelocityLimit,
+)
+from roboplan.ruckig import (
+    RuckigControlInterface,
+    RuckigOptions,
+    RuckigStatus,
+    TrajectoryGeneratorRuckig,
 )
 from roboplan.visualization import se3_to_viser_wxyz
 
@@ -279,6 +286,9 @@ def main(
     singularity_threshold: float = 0.1,
     regularization: float = 1e-6,
     config_task_gain: float = 1e-4,
+    use_ruckig: bool = False,
+    ruckig_accel_scale: float = 1.0,
+    ruckig_jerk_scale: float = 1.0,
     target_axes_length: float = 0.1,
     target_axes_radius: float = 0.005,
     host: str = "localhost",
@@ -307,6 +317,10 @@ def main(
         config_task_gain: Per-DoF gain for the mild ConfigurationTask regularization.
             Keep this small (e.g. 1e-4) so it reduces nullspace drift without
             fighting the Cartesian frame tasks.
+        use_ruckig: If true, smooth OInK joint commands with TrajectoryGeneratorRuckig
+            for jerk-limited motion and smooth velocity-mode E-STOP on pause.
+        ruckig_accel_scale: Acceleration limit scale factor in (0, 1] when use_ruckig is true.
+        ruckig_jerk_scale: Jerk limit scale factor in (0, 1] when use_ruckig is true.
         target_axes_length: Length of the target frame axes in Viser, in meters.
         target_axes_radius: Radius of the target frame axes in Viser, in meters.
         host: Viser host.
@@ -506,9 +520,48 @@ def main(
             wxyz=wxyz,
         )
 
+    # Optional Ruckig joint-space smoother for jerk-limited teleop commands and E-STOP.
+    ruckig = None
+    ruckig_pos_opts = None
+    ruckig_vel_opts = None
+    ruckig_joint_names: list[str] = []
+    ruckig_state = None
+    ruckig_stopping = False
+    ruckig_stopped = False
+
+    def _make_ruckig_cfg(positions: np.ndarray) -> JointConfiguration:
+        cfg = JointConfiguration()
+        cfg.joint_names = ruckig_joint_names
+        cfg.positions = positions.copy()
+        cfg.velocities = np.zeros(len(oink.v_indices))
+        cfg.accelerations = np.zeros(len(oink.v_indices))
+        return cfg
+
+    if use_ruckig:
+        ruckig_pos_opts = RuckigOptions(
+            dt=dt,
+            control_interface=RuckigControlInterface.Position,
+            acceleration_scale=ruckig_accel_scale,
+            jerk_scale=ruckig_jerk_scale,
+        )
+        ruckig_vel_opts = RuckigOptions(
+            dt=dt,
+            control_interface=RuckigControlInterface.Velocity,
+            acceleration_scale=ruckig_accel_scale,
+            jerk_scale=ruckig_jerk_scale,
+        )
+        ruckig = TrajectoryGeneratorRuckig(scene, joint_group, ruckig_pos_opts)
+        ruckig_joint_names = ruckig.getJointNames()
+        ruckig_state = _make_ruckig_cfg(q_home[oink.q_indices])
+        print(
+            f"Ruckig smoothing enabled (accel_scale={ruckig_accel_scale}, "
+            f"jerk_scale={ruckig_jerk_scale})."
+        )
+
     # Shared state and control loop buffers.
     kb_state = TeleopKeyboardState()
     q_current = q_home.copy()
+    q_ik = q_home.copy()
     delta_q = np.zeros(num_variables, dtype=float)
     delta_q_full = np.zeros(model_pin.nv, dtype=float)
 
@@ -526,6 +579,12 @@ def main(
             if gui_reset_home.is_set():
                 gui_reset_home.clear()
                 q_current = q_home.copy()
+                q_ik = q_home.copy()
+                if ruckig is not None:
+                    ruckig.setOptions(ruckig_pos_opts)
+                    ruckig_state = _make_ruckig_cfg(q_current[oink.q_indices])
+                    ruckig_stopping = False
+                    ruckig_stopped = False
                 scene.setJointPositions(q_current)
                 reset_targets_to_current_ee_poses(
                     scene,
@@ -540,6 +599,10 @@ def main(
 
             if gui_reset_target.is_set():
                 gui_reset_target.clear()
+                q_ik = q_current.copy()
+                if ruckig is not None:
+                    ruckig.reset()
+                    ruckig_state = _make_ruckig_cfg(q_current[oink.q_indices])
                 reset_targets_to_current_ee_poses(
                     scene,
                     q_current,
@@ -565,6 +628,12 @@ def main(
 
             if do_reset_home:
                 q_current = q_home.copy()
+                q_ik = q_home.copy()
+                if ruckig is not None:
+                    ruckig.setOptions(ruckig_pos_opts)
+                    ruckig_state = _make_ruckig_cfg(q_current[oink.q_indices])
+                    ruckig_stopping = False
+                    ruckig_stopped = False
                 scene.setJointPositions(q_current)
                 reset_targets_to_current_ee_poses(
                     scene,
@@ -578,6 +647,10 @@ def main(
                 continue
 
             if do_reset_target:
+                q_ik = q_current.copy()
+                if ruckig is not None:
+                    ruckig.reset()
+                    ruckig_state = _make_ruckig_cfg(q_current[oink.q_indices])
                 reset_targets_to_current_ee_poses(
                     scene,
                     q_current,
@@ -589,8 +662,37 @@ def main(
                 continue
 
             if paused:
-                time.sleep(dt)
+                if ruckig is not None and not ruckig_stopped:
+                    if not ruckig_stopping:
+                        ruckig.setOptions(ruckig_vel_opts)
+                        ruckig_stopping = True
+                    stop_cfg = _make_ruckig_cfg(ruckig_state.positions)
+                    step = ruckig.update(ruckig_state, stop_cfg)
+                    ruckig_state = step.state
+                    q_current = q_current.copy()
+                    q_current[oink.q_indices] = step.state.positions
+                    q_ik = q_current.copy()
+                    scene.setJointPositions(q_current)
+                    viz.display(q_current)
+                    if step.status == RuckigStatus.Finished:
+                        ruckig_stopped = True
+                elapsed = time.time() - loop_start
+                time.sleep(max(0.0, dt - elapsed))
                 continue
+
+            if ruckig is not None and ruckig_stopping:
+                ruckig.setOptions(ruckig_pos_opts)
+                ruckig_stopping = False
+                ruckig_stopped = False
+                q_ik = q_current.copy()
+                reset_targets_to_current_ee_poses(
+                    scene,
+                    q_current,
+                    ee_frame_names,
+                    target_poses,
+                    target_frame_handles,
+                    target_filters,
+                )
 
             # --- Read current GUI values ---
             lin_sens = float(linear_slider.value)
@@ -624,7 +726,7 @@ def main(
             # Each FrameTask, however, expects its target expressed in the task's
             # base frame, so convert using the base frame's current world pose.
             base_T_world = np.linalg.inv(
-                scene.forwardKinematics(q_current, model_data.base_link)
+                scene.forwardKinematics(q_ik, model_data.base_link)
             )
 
             # Update all frame task targets before solving. Even when only one
@@ -639,16 +741,24 @@ def main(
                     target_filters[ee_frame_name].reset(target_pose)
                 frame_task.setTargetFrameTransform(base_T_world @ target_pose)
 
-            # --- Solve OInK and integrate ---
+            # --- Solve OInK and integrate (optionally smoothed with Ruckig) ---
             try:
-                oink.solveIk(q_current, tasks, constraints, delta_q, regularization)
+                oink.solveIk(q_ik, tasks, constraints, delta_q, regularization)
             except RuntimeError as exc:
                 print(f"Warning: OInK failed: {exc}")
                 delta_q[:] = 0.0
 
             delta_q_full[:] = 0.0
             delta_q_full[oink.v_indices] = delta_q
-            q_current = scene.integrate(q_current, delta_q_full)
+            q_ik = scene.integrate(q_ik, delta_q_full)
+            if ruckig is not None and ruckig_state is not None:
+                tgt_cfg = _make_ruckig_cfg(q_ik[oink.q_indices])
+                step = ruckig.update(ruckig_state, tgt_cfg)
+                ruckig_state = step.state
+                q_current = q_current.copy()
+                q_current[oink.q_indices] = step.state.positions
+            else:
+                q_current = q_ik.copy()
             scene.setJointPositions(q_current)
             viz.display(q_current)
 

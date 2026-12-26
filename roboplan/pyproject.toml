@@ -23,6 +23,7 @@ dependencies = [
     "roboplan-example-models ==0.9.0",
     "roboplan-oink ==0.9.0",
     "roboplan-rrt ==0.9.0",
+    "roboplan-ruckig ==0.9.0",
     "roboplan-simple-ik ==0.9.0",
     "roboplan-toppra ==0.9.0",
 ]
@@ -43,6 +44,7 @@ roboplan-oink = { path = "../roboplan_oink" }
 roboplan-rrt = { path = "../roboplan_rrt" }
 roboplan-simple-ik = { path = "../roboplan_simple_ik" }
 roboplan-toppra = { path = "../roboplan_toppra" }
+roboplan-ruckig = { path = "../roboplan_ruckig" }
 roboplan-cartesian-planning = { path = "../roboplan_cartesian_planning" }
 
 [tool.cmeel]

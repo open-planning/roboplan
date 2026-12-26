@@ -46,3 +46,28 @@ As with the Cubic mode, the blended path is checked for collisions and falls bac
    :width: 600px
 
    Timed trajectory with the Linear Blend mode. Note the rounded corners of the path.
+
+
+Ruckig (Jerk-Limited Online & Offline Generation)
+-------------------------------------------------
+
+RoboPlan also provides ``roboplan_ruckig`` (``roboplan.ruckig``), wrapping the MIT-licensed `Ruckig <https://github.com/pantor/ruckig>`_ library for jerk-limited point-to-point trajectory generation.
+
+Unlike TOPP-RA, which time-parameterizes a multi-waypoint ``JointPath`` starting and ending at rest under velocity and acceleration limits, ``TrajectoryGeneratorRuckig`` plans from an arbitrary live state ``(position, velocity, acceleration)`` to a target state while strictly respecting velocity, acceleration, **and jerk** limits from the ``Scene`` (or per-DOF overrides in ``RuckigOptions``):
+
+- **Offline generation** (``generate``): Computes and samples a complete ``JointTrajectory`` without mutating the online update state. Optional analytical position-limit checking (``check_position_limits``) and discrete sample collision checking (``check_collisions``) are supported.
+- **Online step updates** (``update``): Advances the motion by one control cycle (``options.dt``) and automatically recalculates whenever the target or input state changes, enabling mid-motion replanning and smooth target tracking.
+- **Control interfaces** (``RuckigControlInterface``): ``Position`` controls the full kinematic state; ``Velocity`` ignores positions and velocity limits, which is useful for smooth emergency stops.
+- **Synchronization modes** (``RuckigSynchronization``): ``Time``, ``TimeIfNecessary``, ``Phase``, and ``None``.
+- **Continuous and planar joints**: Continuous joints and planar headings are unwrapped along the shortest angular path in both offline generation and online updates. Planar joint velocities and accelerations are converted between Pinocchio's body frame and collapsed world ``(x, y, theta)`` coordinates. Floating joints are not supported.
+- **Integration examples**: Pass ``--use-ruckig`` to ``roboplan_examples/python/example_action_chunk_tracking.py`` or ``roboplan_examples/python/example_teleop.py`` to smooth joint-space action chunks or velocity-limited OInK outputs with jerk-limited commands and smooth pause deceleration.
+
+.. figure:: ../media/ruckig_comparison.png
+   :width: 600px
+
+   20-second UR5 MuJoCo physics comparison between TOPP-RA only (rest-to-rest replanning with no jerk limit) and Ruckig online jerk-limited trajectory generation (jerk limit: +/-10 rad/s^3).
+
+.. note::
+
+   The MIT-licensed Ruckig library supports point-to-point trajectories (not intermediate waypoints).
+   Use **TOPP-RA** when you need to time-parameterize a multi-waypoint collision-free path from a motion planner such as RRT, and **Ruckig** when you need jerk-limited point-to-point motions, online target retargeting, or smooth stopping from a non-zero velocity/acceleration state.

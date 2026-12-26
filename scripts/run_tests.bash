@@ -11,6 +11,7 @@ PACKAGES=(
     roboplan_rrt
     roboplan_simple_ik
     roboplan_oink
+    roboplan_ruckig
     roboplan_toppra
     roboplan_cartesian_planning
 )

@@ -14,6 +14,7 @@ roboplan-core = { path = "../roboplan" }
 roboplan-example-models = { path = "../roboplan_example_models" }
 roboplan-oink = { path = "../roboplan_oink" }
 roboplan-rrt = { path = "../roboplan_rrt" }
+roboplan-ruckig = { path = "../roboplan_ruckig" }
 roboplan-simple-ik = { path = "../roboplan_simple_ik" }
 roboplan-toppra = { path = "../roboplan_toppra" }
 
@@ -30,6 +31,7 @@ roboplan-core = { path = "../roboplan" }
 roboplan-example-models = { path = "../roboplan_example_models" }
 roboplan-oink = { path = "../roboplan_oink" }
 roboplan-rrt = { path = "../roboplan_rrt" }
+roboplan-ruckig = { path = "../roboplan_ruckig" }
 roboplan-simple-ik = { path = "../roboplan_simple_ik" }
 roboplan-toppra = { path = "../roboplan_toppra" }
 tyro = ">=0.9.26,<0.10"
