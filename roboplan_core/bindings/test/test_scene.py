@@ -674,3 +674,24 @@ def test_mimics() -> None:
     q[2] = 1.0
     T1 = test_scene.forwardKinematics(q, "link3")
     assert not np.allclose(T0, T1)
+
+
+def test_floating_root_joint() -> None:
+    floating_joint = """
+  <link name="world"/>
+  <joint name="root_joint" type="floating">
+    <parent link="world"/>
+    <child link="base_link"/>
+  </joint>
+</robot>
+"""
+    scene = Scene(
+        "floating_scene",
+        loadUrdfSceneDescriptionFromXml(URDF.replace("</robot>", floating_joint)),
+    )
+    assert scene.getJointNames()[0] == "root_joint"
+    # A floating joint is 7 positions and 6 velocities; the continuous joint is 2 and 1.
+    q = scene.randomPositions()
+    assert q.size == 7 + 2 + 1
+    assert scene.isValidConfiguration(q)
+    assert scene.getJointGroupInfo("").v_indices.size == 6 + 1 + 1

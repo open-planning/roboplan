@@ -13,8 +13,10 @@
 #include <roboplan_oink/constraints/acceleration_limit.hpp>
 #include <roboplan_oink/constraints/position_limit.hpp>
 #include <roboplan_oink/constraints/relative_pose.hpp>
+#include <roboplan_oink/constraints/support_polygon.hpp>
 #include <roboplan_oink/constraints/velocity_limit.hpp>
 #include <roboplan_oink/optimal_ik.hpp>
+#include <roboplan_oink/tasks/center_of_mass.hpp>
 #include <roboplan_oink/tasks/configuration.hpp>
 #include <roboplan_oink/tasks/frame.hpp>
 
@@ -109,6 +111,25 @@ void init_optimal_ik(nanobind::module_& m) {
       .def("setTargetConfiguration", &ConfigurationTask::setTargetConfiguration, "target"_a,
            "Sets the target joint configuration for this task, for runtime retargeting.");
 
+  nanobind::class_<CenterOfMassTaskOptions>(m, "CenterOfMassTaskOptions",
+                                            "Parameters for CenterOfMassTask.")
+      .def(nanobind::init<Eigen::Vector3d, double, double, double, int>(),
+           "cost"_a = Eigen::Vector3d(Eigen::Vector3d::Ones()), "task_gain"_a = 1.0,
+           "lm_damping"_a = 0.0, "tolerance"_a = 0.001, "priority"_a = 1)
+      .def_rw("cost", &CenterOfMassTaskOptions::cost,
+              "Cost weight per world axis. Zero leaves an axis free.")
+      .def_rw("task_gain", &CenterOfMassTaskOptions::task_gain, "Task gain for low-pass filtering.")
+      .def_rw("lm_damping", &CenterOfMassTaskOptions::lm_damping, "Levenberg-Marquardt damping.")
+      .def_rw("tolerance", &CenterOfMassTaskOptions::tolerance,
+              "Error norm (meters) within which solveIterativeIk() treats the task as reached.")
+      .def_rw("priority", &CenterOfMassTaskOptions::priority, "Priority level (1 = highest).");
+
+  nanobind::class_<CenterOfMassTask, Task>(m, "CenterOfMassTask",
+                                           "Task to reach a world-frame center of mass position.")
+      .def(nanobind::init<const Oink&, const Eigen::Vector3d&, const CenterOfMassTaskOptions&>(),
+           "oink"_a, "target"_a, "options"_a = CenterOfMassTaskOptions{})
+      .def_rw("target", &CenterOfMassTask::target, "Target center of mass position.");
+
   nanobind::class_<Constraints>(m, "Constraints", "Abstract base class for IK constraints.");
 
   nanobind::class_<PositionLimit, Constraints>(m, "PositionLimit",
@@ -202,6 +223,18 @@ void init_optimal_ik(nanobind::module_& m) {
               "Per-axis position tolerance (meters).")
       .def_rw("orientation_tolerance", &RelativePoseConstraint::orientation_tolerance,
               "Per-axis orientation tolerance (radians).");
+
+  nanobind::class_<SupportPolygonConstraint, Constraints>(
+      m, "SupportPolygonConstraint",
+      "Constraint that keeps the center of mass over a support polygon on flat ground.")
+      .def(nanobind::init<const Oink&, const Eigen::MatrixX2d&, double, double>(), "oink"_a,
+           "contact_points"_a, "margin"_a = 0.0, "gain"_a = 1.0,
+           "Create a support polygon constraint.\n\n"
+           "Args:\n"
+           "    oink: The Oink solver this constraint will be used with.\n"
+           "    contact_points: World-frame xy positions of the contact points, one per row.\n"
+           "    margin: Distance (meters) to shrink the polygon inward by.\n"
+           "    gain: Fraction of the excess to remove per step (0 < gain <= 1).");
 
   nanobind::class_<Barrier>(m, "Barrier", "Abstract base class for Control Barrier Functions.")
       .def("getNumBarriers", &Barrier::getNumBarriers, "context"_a,

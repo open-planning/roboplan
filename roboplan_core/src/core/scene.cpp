@@ -38,7 +38,8 @@ namespace {
 /// to be on the unit circle.
 constexpr double kUnitCircleTol = 1.0e-6;
 
-/// @brief Default position bound, in meters, for planar joint translation when randomly sampling.
+/// @brief Default position bound, in meters, for planar and floating joint translation when
+/// randomly sampling.
 /// @details TODO Make this more configurable by users.
 constexpr double kDefaultPlanarJointTranslationLimit = 2.0;
 
@@ -385,8 +386,25 @@ void Scene::randomizeJointPositions(std::mt19937& rng_gen,
 
     const auto q_idx = model_.idx_qs.at(model_.getJointId(joint_name));
     switch (info.type) {
-    case JointType::FLOATING:
-      throw std::runtime_error("Floating joints not yet supported in randomPositions.");
+    case JointType::FLOATING: {
+      for (size_t dof = 0; dof < 3; ++dof) {
+        auto lo = info.limits.min_position[dof];
+        auto hi = info.limits.max_position[dof];
+        if (!std::isfinite(hi - lo) || lo >= hi) {
+          lo = -kDefaultPlanarJointTranslationLimit;
+          hi = kDefaultPlanarJointTranslationLimit;
+        }
+        q(q_idx + dof) = std::uniform_real_distribution<double>(lo, hi)(rng_gen);
+      }
+      // A normalized Gaussian 4-vector is uniform over rotations.
+      std::normal_distribution<double> normal_dist;
+      Eigen::Vector4d quat;
+      do {
+        quat = Eigen::Vector4d::NullaryExpr([&]() { return normal_dist(rng_gen); });
+      } while (quat.squaredNorm() < kUnitCircleTol);
+      q.segment<4>(q_idx + 3) = quat.normalized();
+      break;
+    }
     case JointType::CONTINUOUS: {
       // Special case for continuous joints, since the format is [cos(theta), sin(theta)].
       const auto angle =
@@ -399,7 +417,7 @@ void Scene::randomizeJointPositions(std::mt19937& rng_gen,
       for (size_t dof = 0; dof < 2; ++dof) {
         auto lo = info.limits.min_position[dof];
         auto hi = info.limits.max_position[dof];
-        if (!std::isfinite(lo) || !std::isfinite(hi) || lo >= hi) {
+        if (!std::isfinite(hi - lo) || lo >= hi) {
           lo = -kDefaultPlanarJointTranslationLimit;
           hi = kDefaultPlanarJointTranslationLimit;
         }
@@ -576,8 +594,19 @@ Eigen::VectorXd Scene::clampToValidConfiguration(const Eigen::VectorXd& q) const
     }
 
     switch (info.type) {
-    case JointType::FLOATING:
-      throw std::runtime_error("Floating joints not yet supported by clampToValidConfiguration.");
+    case JointType::FLOATING: {
+      for (size_t idx = 0; idx < 3; ++idx) {
+        result(q_idx + idx) = std::clamp(result(q_idx + idx), info.limits.min_position[idx],
+                                         info.limits.max_position[idx]);
+      }
+      const double norm = result.segment<4>(q_idx + 3).norm();
+      if (norm > 0.0) {
+        result.segment<4>(q_idx + 3) /= norm;
+      } else {
+        result.segment<4>(q_idx + 3) << 0.0, 0.0, 0.0, 1.0;
+      }
+      break;
+    }
     case JointType::PLANAR: {
       // The first 2 DOFs (translation) can be bounded, but the last (rotation) is always valid.
       // However, we still renormalize it onto the unit circle.

@@ -540,7 +540,7 @@ void init_core_constraints(nanobind::module_& m) {
                    "The name of the constrained frame.")
       .def_prop_ro("reference_frame", &PoseConstraint::getReferenceFrame,
                    "The name of the frame the region transform is expressed in.")
-      .def_prop_ro("tform", &PoseConstraint::getTransform,
+      .def_prop_rw("tform", &PoseConstraint::getTransform, &PoseConstraint::setTransform,
                    "The pose of the region frame relative to the reference frame.")
       .def_prop_ro("lower_bounds", &PoseConstraint::getLowerBounds,
                    "The lower bounds on the frame's task space displacement.")
@@ -552,6 +552,20 @@ void init_core_constraints(nanobind::module_& m) {
       .def_prop_ro("orientation_tolerance", &PoseConstraint::getOrientationTolerance,
                    "The orientation residual norm, in radians, below which the constraint is "
                    "satisfied.");
+
+  nanobind::class_<CenterOfMassConstraint, Constraint>(
+      m, "CenterOfMassConstraint",
+      "Constrains the robot's center of mass to a world-frame box or support polygon.")
+      .def(nanobind::init<const std::shared_ptr<Scene>, const std::string&, const Eigen::Vector3d&,
+                          const Eigen::Vector3d&, double>(),
+           "scene"_a, "group_name"_a, "lower_bounds"_a, "upper_bounds"_a, "tolerance"_a = 1.0e-3)
+      .def(nanobind::init<const std::shared_ptr<Scene>, const std::string&, const Eigen::MatrixX2d&,
+                          double, double>(),
+           "scene"_a, "group_name"_a, "contact_points"_a, "margin"_a = 0.0, "tolerance"_a = 1.0e-3,
+           "Keeps the center of mass inside the convex hull of world-frame xy contact points, "
+           "shrunk by a margin.")
+      .def("computeCenterOfMass", &CenterOfMassConstraint::computeCenterOfMass,
+           "Computes the world-frame center of mass at a configuration.", "q"_a);
 
   nanobind::class_<ConstraintProjectorOptions>(m, "ConstraintProjectorOptions",
                                                "Options struct for constraint projection.")

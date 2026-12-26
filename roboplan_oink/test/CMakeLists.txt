@@ -32,6 +32,13 @@ target_link_libraries(
   PRIVATE roboplan_oink GTest::gmock_main GTest::gtest_main
           roboplan_example_models::roboplan_example_models)
 
+add_executable(test_center_of_mass_task tasks/test_center_of_mass_task.cpp)
+set_property(TARGET test_center_of_mass_task PROPERTY CXX_STANDARD 20)
+target_link_libraries(
+  test_center_of_mass_task
+  PRIVATE roboplan_oink GTest::gmock_main GTest::gtest_main
+          roboplan_example_models::roboplan_example_models)
+
 add_executable(test_velocity_limit constraints/test_velocity_limit.cpp)
 set_property(TARGET test_velocity_limit PROPERTY CXX_STANDARD 20)
 target_link_libraries(
@@ -57,6 +64,13 @@ target_link_libraries(
   test_relative_pose PRIVATE roboplan_oink GTest::gmock_main GTest::gtest_main
                              roboplan_example_models::roboplan_example_models)
 
+add_executable(test_support_polygon constraints/test_support_polygon.cpp)
+set_property(TARGET test_support_polygon PROPERTY CXX_STANDARD 20)
+target_link_libraries(
+  test_support_polygon
+  PRIVATE roboplan_oink GTest::gmock_main GTest::gtest_main
+          roboplan_example_models::roboplan_example_models)
+
 add_executable(test_position_barrier barriers/test_position_barrier.cpp)
 set_property(TARGET test_position_barrier PROPERTY CXX_STANDARD 20)
 target_link_libraries(
@@ -79,10 +93,12 @@ if(ament_cmake_gtest_FOUND)
   ament_add_gtest_test(test_oink_iterative)
   ament_add_gtest_test(test_frame_task)
   ament_add_gtest_test(test_configuration_task)
+  ament_add_gtest_test(test_center_of_mass_task)
   ament_add_gtest_test(test_velocity_limit)
   ament_add_gtest_test(test_position_limit)
   ament_add_gtest_test(test_acceleration_limit)
   ament_add_gtest_test(test_relative_pose)
+  ament_add_gtest_test(test_support_polygon)
   ament_add_gtest_test(test_position_barrier)
   ament_add_gtest_test(test_self_collision_barrier)
 else()
@@ -91,10 +107,12 @@ else()
   gtest_add_tests(TARGET test_oink_iterative)
   gtest_add_tests(TARGET test_frame_task)
   gtest_add_tests(TARGET test_configuration_task)
+  gtest_add_tests(TARGET test_center_of_mass_task)
   gtest_add_tests(TARGET test_position_limit)
   gtest_add_tests(TARGET test_velocity_limit)
   gtest_add_tests(TARGET test_acceleration_limit)
   gtest_add_tests(TARGET test_relative_pose)
+  gtest_add_tests(TARGET test_support_polygon)
   gtest_add_tests(TARGET test_position_barrier)
   gtest_add_tests(TARGET test_self_collision_barrier)
 endif()

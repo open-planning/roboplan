@@ -74,10 +74,12 @@ add_library(
   src/qp_backend.cpp
   src/tasks/frame.cpp
   src/tasks/configuration.cpp
+  src/tasks/center_of_mass.cpp
   src/constraints/position_limit.cpp
   src/constraints/velocity_limit.cpp
   src/constraints/acceleration_limit.cpp
   src/constraints/relative_pose.cpp
+  src/constraints/support_polygon.cpp
   src/barriers/position_barrier.cpp
   src/barriers/self_collision_barrier.cpp)
 target_include_directories(
