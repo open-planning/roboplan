@@ -77,3 +77,5 @@ if(ROBOPLAN_BUILD_EXAMPLES)
   add_subdirectory("${ROBOPLAN_REPOSITORY_ROOT}/roboplan_examples"
                    "roboplan_examples")
 endif()
+
+include(module_split.cmake)

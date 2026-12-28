@@ -136,6 +136,10 @@ clang-tidy = { cmd = "run-clang-tidy -p build -quiet \"^$PIXI_PROJECT_ROOT/{{ pa
   { arg = "package_name", default = "" },
 ] }
 
+# Query-based checks from .clang-tidy CustomChecks, which run-clang-tidy cannot
+# enable. Only OInK's sources are checked; its tests use the Scene directly.
+clang-tidy-custom = "clang-tidy -p build -quiet --experimental-custom-checks --checks='-*,custom-*' --warnings-as-errors='custom-*' roboplan_oink/src/*.cpp roboplan_oink/src/*/*.cpp"
+
 clang-tidy-fix = { cmd = "run-clang-tidy -p build -fix -quiet \"^$PIXI_PROJECT_ROOT/{{ package_name + '/' if package_name }}[^.]\"", args = [
   { arg = "package_name", default = "" },
 ] }

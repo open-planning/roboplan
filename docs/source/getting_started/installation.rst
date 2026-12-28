@@ -166,6 +166,9 @@ To run ``clang-tidy`` (naming and static checks, also run in CI), build first so
     # Apply automatic fixes
     pixi run -e default clang-tidy-fix [PACKAGE_NAME]
 
+    # Run the repository's custom query checks (defined under CustomChecks in .clang-tidy files)
+    pixi run -e default clang-tidy-custom
+
 Build with AddressSanitizer (ASan)
 
 ::
