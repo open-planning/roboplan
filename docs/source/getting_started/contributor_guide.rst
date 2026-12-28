@@ -57,7 +57,8 @@ If something goes wrong, please don't return placeholder data or silently skip a
 Before adding a new third-party dependency (via ``FetchContent``, ``find_package``, or vendored), please check with the maintainers first.
 As a rule of thumb, it should be easily available on conda-forge or the ROS buildfarm, so that users can avoid building from source.
 Changes to ``package.xml`` and ``pyproject.toml`` files require maintainer review (see ``.github/CODEOWNERS``).
-``pixi run lint`` runs ``scripts/check_package_rules.py``, which catches common violations of the package split (e.g., ``roboplan_core`` depending on an algorithm package) along with the binding and test rules above.
+Configuring the Pixi superbuild fails if a library links a package it must not (e.g., ``roboplan_core`` linking an algorithm package, or a private dependency becoming public); see ``superbuild/module_split.cmake``.
+``pixi run lint`` runs ``scripts/check_package_rules.py`` for the binding and test rules above, and ``pixi run clang-tidy-custom`` runs package-specific query checks such as OInK's.
 
 When calling Pinocchio, ProxSuite, Eigen, or toppra, check the signature in the installed headers (e.g., ``.pixi/envs/default/include``) rather than relying on memory.
 

@@ -8,67 +8,15 @@ Exits non-zero and prints one line per violation.
 
 import re
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-ALGORITHM_PACKAGES = r"roboplan_(?:simple_ik|oink|rrt|toppra|cartesian_planning)"
-LIBRARY_PACKAGES = [
-    "roboplan_core",
-    "roboplan_simple_ik",
-    "roboplan_oink",
-    "roboplan_rrt",
-    "roboplan_toppra",
-    "roboplan_cartesian_planning",
-]
-
-# Known ways to break the module split: (packages, scope, pattern, reason).
-# Scopes: "deps" matches package.xml and CMake dependency names in full; "headers" searches lines of
-# the public headers; "sources" searches lines of the headers and src/.
-MODULE_SPLIT_VIOLATIONS = [
-    (
-        ["roboplan_core"],
-        "deps",
-        ALGORITHM_PACKAGES,
-        "the core package must not depend on algorithm packages",
-    ),
-    (
-        ["roboplan_simple_ik", "roboplan_oink", "roboplan_rrt", "roboplan_toppra"],
-        "deps",
-        ALGORITHM_PACKAGES,
-        "algorithm packages are independent; only roboplan_cartesian_planning composes others",
-    ),
-    (
-        ["roboplan_cartesian_planning"],
-        "deps",
-        r"roboplan_(?:simple_ik|rrt)",
-        "Cartesian planning composes only OInK and TOPP-RA",
-    ),
-    (
-        LIBRARY_PACKAGES,
-        "deps",
-        r"rclcpp|rclpy|\w+_msgs",
-        "middleware wrappers belong in the roboplan-ros repository",
-    ),
-    (
-        ["roboplan_rrt"],
-        "headers",
-        r"#\s*include\s*[<\"]nanoflann",
-        "nanoflann is a private dependency and must not appear in public headers",
-    ),
-    (
-        ["roboplan_oink"],
-        "headers",
-        r"#\s*include\s*[<\"]proxsuite",
-        "proxsuite is a private dependency and must not appear in public headers",
-    ),
-    (
-        ["roboplan_oink"],
-        "sources",
-        r"(?:\bscene_?|getScene\(\))\s*(?:\.|->)\s*getData\(",
-        "Oink must use its own pinocchio::Data, not the Scene's",
-    ),
+# Private dependencies whose headers must not leak into a package's public headers. Link-level
+# module-split rules are checked at configure time in superbuild/module_split.cmake.
+PRIVATE_HEADER_INCLUDES = [
+    ("roboplan_rrt", "nanoflann"),
+    ("roboplan_oink", "proxsuite"),
 ]
 
 # Fixture package; its import is covered by roboplan_examples/test.
@@ -77,10 +25,6 @@ BINDINGS_WITHOUT_TESTS = {"roboplan_example_models"}
 # Python name -> C++ name for bindings that predate the 1:1 naming rule. Renaming breaks the API.
 BINDING_NAME_EXCEPTIONS = {"getCollisionGeometryIDs": "getCollisionGeometryIds"}
 
-CMAKE_DEPENDENCY = re.compile(
-    r"^\s*(?:find_package|FetchContent_Declare)\(\s*([\w.-]+)",
-    re.MULTILINE | re.IGNORECASE,
-)
 BINDING_DEF = re.compile(
     r'\.def(?:_static)?\(\s*"(\w+)"\s*,\s*'
     r"(?:unwrap_expected\(\s*)?(?:nanobind::overload_cast<[^>]*>\(\s*)?(?:&([\w:]+))?"
@@ -92,47 +36,20 @@ OINK_COMPONENT = re.compile(
 )
 
 
-def packages() -> list[Path]:
-    return sorted(p.parent for p in ROOT.glob("*/package.xml"))
-
-
 def rel(path: Path) -> str:
     return str(path.relative_to(ROOT))
 
 
-def dependencies(pkg: Path) -> set[str]:
-    deps = {
-        el.text.strip()
-        for el in ET.parse(pkg / "package.xml").getroot()
-        if el.tag.endswith("depend") and el.text
-    }
-    for cmake_file in [
-        *pkg.rglob("CMakeLists.txt"),
-        *pkg.rglob("*.cmake"),
-        *pkg.rglob("*.cmake.in"),
-    ]:
-        deps |= set(CMAKE_DEPENDENCY.findall(cmake_file.read_text()))
-    deps.discard(pkg.name)
-    return deps
-
-
-def check_module_split(errors: list[str]) -> None:
-    for packages, scope, pattern, reason in MODULE_SPLIT_VIOLATIONS:
-        regex = re.compile(pattern)
-        for pkg_name in packages:
-            pkg = ROOT / pkg_name
-            if scope == "deps":
-                for dep in sorted(dependencies(pkg)):
-                    if regex.fullmatch(dep):
-                        errors.append(f"{pkg_name}: depends on '{dep}'; {reason}")
-                continue
-            files = sorted((pkg / "include").rglob("*.hpp"))
-            if scope == "sources":
-                files += sorted((pkg / "src").rglob("*.[ch]pp"))
-            for path in files:
-                for line_no, line in enumerate(path.read_text().splitlines(), 1):
-                    if regex.search(line):
-                        errors.append(f"{rel(path)}:{line_no}: {reason}")
+def check_private_includes(errors: list[str]) -> None:
+    for pkg_name, dependency in PRIVATE_HEADER_INCLUDES:
+        include = re.compile(rf"#\s*include\s*[<\"]{dependency}")
+        for path in sorted((ROOT / pkg_name / "include").rglob("*.hpp")):
+            for line_no, line in enumerate(path.read_text().splitlines(), 1):
+                if include.search(line):
+                    errors.append(
+                        f"{rel(path)}:{line_no}: {dependency} is a private dependency "
+                        "and must not appear in public headers"
+                    )
 
 
 def check_bindings_tests(errors: list[str]) -> None:
@@ -226,7 +143,7 @@ def check_stubs(errors: list[str]) -> None:
 def main() -> int:
     errors: list[str] = []
     for check in (
-        check_module_split,
+        check_private_includes,
         check_bindings_tests,
         check_oink_components,
         check_binding_names,

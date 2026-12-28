@@ -60,7 +60,9 @@ jobs:
           pixi run -e ci test_all
       - name: Run clang-tidy
         if: matrix.clang_tidy
-        run: pixi run -e ci clang-tidy
+        run: |
+          pixi run -e ci clang-tidy
+          pixi run -e ci clang-tidy-custom
       - name: Check bindings stub files
         run: |
           if ! git diff --exit-code --shortstat -- '*.pyi'; then

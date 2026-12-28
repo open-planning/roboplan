@@ -1,0 +1,16 @@
+---
+InheritParentConfig: true
+
+# Query-based checks need clang-tidy's --experimental-custom-checks flag, so
+# they run through `pixi run clang-tidy-custom` rather than `clang-tidy`.
+CustomChecks:
+  - Name: oink-scene-data
+    Query: |
+      match cxxMemberCallExpr(
+        callee(cxxMethodDecl(hasName("getData"), ofClass(hasName("::roboplan::Scene")))),
+        isExpansionInFileMatching("roboplan_oink/(include|src)/")
+      ).bind("call")
+    Diagnostic:
+      - BindName: call
+        Message: Oink must use its own pinocchio::Data (through a SceneContext), not the Scene's.
+        Level: Warning
