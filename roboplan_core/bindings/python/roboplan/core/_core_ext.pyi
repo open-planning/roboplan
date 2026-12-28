@@ -635,6 +635,11 @@ class Scene:
         Updates the placement of an object geometry in the scene. Fails if the object is attached.
         """
 
+    def getGeometryPlacement(self, name: str, parent_frame: str = 'universe') -> Annotated[NDArray[numpy.float64], dict(shape=(4, 4), order='F')]:
+        """
+        Gets the placement of an object geometry in a frame at the current joint positions.
+        """
+
     def removeGeometry(self, name: str) -> None:
         """Removes a geometry from the scene. Fails if the object is attached."""
 
@@ -896,9 +901,16 @@ def computeFramePath(scene: Scene, q_vec: Sequence[Annotated[NDArray[numpy.float
     Computes the Cartesian path of a specified frame using a vector of provided points.
     """
 
+@overload
 def hasCollisionsAlongPath(scene: Scene, q_start: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], q_end: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], max_step_size: float, bisection: bool = False, check_endpoints: bool = True) -> bool:
     """
     Checks collisions along a specified configuration space path. Uses the Scene's own collision scratch, so it is not safe to call concurrently on one Scene.
+    """
+
+@overload
+def hasCollisionsAlongPath(context: SceneContext, q_start: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], q_end: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], max_step_size: float, bisection: bool = False, check_endpoints: bool = True) -> bool:
+    """
+    Checks collisions along a specified configuration space path, using a SceneContext's own scratch. Safe to call concurrently, with one context per thread.
     """
 
 def computePathLength(scene: Scene, group_name: str, path: JointPath) -> float:

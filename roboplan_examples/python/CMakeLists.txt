@@ -13,6 +13,7 @@ install(
            example_pick_and_place_mujoco.py
            example_rrt.py
            example_scene.py
+           example_task_planning.py
            example_teleop.py
            example_tiago_pro_handover.py
   DESTINATION lib/roboplan_examples)

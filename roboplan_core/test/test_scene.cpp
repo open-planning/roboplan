@@ -678,6 +678,29 @@ TEST_F(RoboPlanSceneTest, TestCloneIsIndependent) {
   EXPECT_TRUE(clone->hasCollisions(q));
 }
 
+TEST_F(RoboPlanSceneTest, TestGetGeometryPlacement) {
+  addTableAndCube(*scene, {"table", "base_link"});
+  Eigen::VectorXd q = Eigen::VectorXd::Zero(6);
+  scene->setJointPositions(q);
+
+  const auto world_T_cube = scene->getGeometryPlacement("cube");
+  ASSERT_TRUE(world_T_cube.has_value()) << world_T_cube.error();
+  EXPECT_TRUE(world_T_cube->col(3).head<3>().isApprox(Eigen::Vector3d(2.2, 0.0, 0.59)));
+
+  // An attached object follows the robot, and its placement in the parent frame stays put.
+  ASSERT_TRUE(scene->attachObject("cube", "tool0").has_value());
+  const Eigen::Matrix4d tool_T_cube = scene->getGeometryPlacement("cube", "tool0").value();
+  q(0) = 1.0;
+  scene->setJointPositions(q);
+  EXPECT_FALSE(scene->getGeometryPlacement("cube").value().isApprox(world_T_cube.value()));
+  EXPECT_TRUE(scene->getGeometryPlacement("cube", "tool0").value().isApprox(tool_T_cube));
+  EXPECT_TRUE(scene->getGeometryPlacement("cube").value().isApprox(
+      scene->forwardKinematics(q, "tool0") * tool_T_cube));
+
+  EXPECT_FALSE(scene->getGeometryPlacement("missing").has_value());
+  EXPECT_FALSE(scene->getGeometryPlacement("cube", "missing").has_value());
+}
+
 TEST_F(RoboPlanSceneTest, TestAddGeometryWithUnknownAllowedBodyLeavesSceneUnchanged) {
   const auto& collision_model = scene->getCollisionModel();
   const auto num_geoms = collision_model.ngeoms;
