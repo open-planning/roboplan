@@ -178,6 +178,13 @@ Build with compilation time report
 
     pixi run -e default build_timetrace PACKAGE_NAME
 
+Measure C++ and Python test coverage (also reported in CI). This rebuilds the shared ``build`` directory with
+``--coverage``, so run ``pixi run clean`` before building in another environment.
+
+::
+
+    pixi run -e coverage coverage
+
 ``PACKAGE_NAME`` is optional for ``build``/``build_asan``/``build_timetrace``/``test`` above; omit it to build or test
 every package.
 
