@@ -656,7 +656,7 @@ class Scene:
     def isObjectAttached(self, object_name: str) -> bool:
         """Checks whether an object is attached via attachObject."""
 
-    def getCollisionGeometryIDs(self, body: str) -> list[int]:
+    def getCollisionGeometryIds(self, body: str) -> list[int]:
         """
         Gets a list of collision geometry IDs corresponding to a specified body.
         """

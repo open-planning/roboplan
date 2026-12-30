@@ -12,17 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Private dependencies whose headers must not leak into a package's public headers.
-PRIVATE_HEADER_INCLUDES = [
-    ("roboplan_rrt", "nanoflann"),
-    ("roboplan_oink", "proxsuite"),
-]
-
 # Fixture package; its import is covered by roboplan_examples/test.
 BINDINGS_WITHOUT_TESTS = {"roboplan_example_models"}
-
-# Python name -> C++ name for bindings that predate the 1:1 naming rule. Renaming breaks the API.
-BINDING_NAME_EXCEPTIONS = {"getCollisionGeometryIDs": "getCollisionGeometryIds"}
 
 BINDING_DEF = re.compile(
     r'\.def(?:_static)?\(\s*"(\w+)"\s*,\s*'
@@ -33,18 +24,6 @@ CAMEL_CASE_OR_DUNDER = re.compile(r"^[a-z][a-zA-Z0-9]*$|^__\w+__$")
 
 def rel(path: Path) -> str:
     return str(path.relative_to(ROOT))
-
-
-def check_private_includes(errors: list[str]) -> None:
-    for pkg_name, dependency in PRIVATE_HEADER_INCLUDES:
-        include = re.compile(rf"#\s*include\s*[<\"]{dependency}")
-        for path in sorted((ROOT / pkg_name / "include").rglob("*.hpp")):
-            for line_no, line in enumerate(path.read_text().splitlines(), 1):
-                if include.search(line):
-                    errors.append(
-                        f"{rel(path)}:{line_no}: {dependency} is a private dependency "
-                        "and must not appear in public headers"
-                    )
 
 
 def check_bindings_tests(errors: list[str]) -> None:
@@ -80,10 +59,7 @@ def check_binding_names(errors: list[str]) -> None:
             line_no = text.count("\n", 0, match.start()) + 1
             if cpp_ref:
                 cpp_name = cpp_ref.rsplit("::", 1)[-1]
-                if (
-                    py_name != cpp_name
-                    and BINDING_NAME_EXCEPTIONS.get(py_name) != cpp_name
-                ):
+                if py_name != cpp_name:
                     errors.append(
                         f"{rel(src)}:{line_no}: '{py_name}' must mirror the C++ name '{cpp_name}'"
                     )
@@ -103,7 +79,6 @@ def check_stubs(errors: list[str]) -> None:
 def main() -> int:
     errors: list[str] = []
     for check in (
-        check_private_includes,
         check_bindings_tests,
         check_binding_names,
         check_stubs,

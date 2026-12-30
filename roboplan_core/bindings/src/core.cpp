@@ -418,7 +418,7 @@ void init_core_scene(nanobind::module_& m) {
            "tform"_a = std::optional<Eigen::Matrix4d>())
       .def("isObjectAttached", &Scene::isObjectAttached,
            "Checks whether an object is attached via attachObject.", "object_name"_a)
-      .def("getCollisionGeometryIDs", unwrap_expected(&Scene::getCollisionGeometryIds),
+      .def("getCollisionGeometryIds", unwrap_expected(&Scene::getCollisionGeometryIds),
            "Gets a list of collision geometry IDs corresponding to a specified body.", "body"_a)
       .def("getRobotCollisionGeometryIds", &Scene::getRobotCollisionGeometryIds,
            "Gets the collision geometry IDs belonging to the robot model itself (excluding "
