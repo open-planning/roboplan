@@ -49,6 +49,7 @@ If something goes wrong, please don't return placeholder data or silently skip a
 
 Before adding a new third-party dependency (via ``FetchContent``, ``find_package``, or vendored), please check with the maintainers first.
 As a rule of thumb, it should be easily available on conda-forge or the ROS buildfarm, so that users can avoid building from source.
+Changes to ``package.xml`` and ``pyproject.toml`` files require maintainer review (see ``.github/CODEOWNERS``).
 
 Finally, don't loosen a tolerance or assertion just to get a test to pass, and make sure to test error paths and boundary cases too.
 

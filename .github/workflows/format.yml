@@ -11,3 +11,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
       - uses: pre-commit/action@v3.0.1
+
+  changelog:
+    name: No CHANGELOG.rst edits
+    # Changelogs are generated at release time; release PRs opt out with the `release` label.
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'release')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check for CHANGELOG.rst edits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA"...HEAD -- 'CHANGELOG.rst' '**/CHANGELOG.rst')
+          if [ -n "$changed" ]; then
+            echo "::error::CHANGELOG.rst is generated at release time; revert these edits: $changed"
+            exit 1
+          fi
