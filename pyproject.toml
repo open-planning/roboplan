@@ -199,9 +199,29 @@ roboplan-examples = { path = "roboplan_examples" }
 [tool.pixi.feature.lint.tasks]
 lint = "pre-commit run --all-files"
 
+[tool.pixi.feature.coverage.dependencies]
+gcovr = ">=8.9,<9"
+pytest-cov = ">=7.1.0,<8"
+
+# Builds with --coverage into the shared build/ tree (run `pixi run clean`
+# before going back to another environment), runs every test, and reports line
+# coverage. The C++ report includes code exercised by the Python tests.
+[tool.pixi.feature.coverage.tasks]
+coverage = { cmd = """
+  ctest --test-dir build --output-on-failure && \
+  python -m pytest */bindings/test roboplan_examples/test \
+    --cov=install/lib/python3/site-packages/roboplan \
+    --cov-report=term --cov-report=markdown:build/coverage_python.md && \
+  gcovr --root . --gcov-executable 'llvm-cov gcov' --delete \
+    --filter 'roboplan[a-z_]*/' --exclude '.*/test/' \
+    --txt --markdown build/coverage_cpp.md
+  """, depends-on = [{ task = "install", args = ["--coverage", ""] }], env = { COVERAGE_FILE = "build/.coverage" } }
+
 [tool.pixi.environments]
 default = { features = ["local", "toolchain", "superbuild"] }
-ci = { features = ["ci", "toolchain", "superbuild"] }
+# The coverage environment shares the ci solve so both test the same versions.
+ci = { features = ["ci", "toolchain", "superbuild"], solve-group = "ci" }
+coverage = { features = ["ci", "toolchain", "superbuild", "coverage"], solve-group = "ci" }
 lint = { features = ["lint"], no-default-feature = true }
 
 # ROS 2 environments
