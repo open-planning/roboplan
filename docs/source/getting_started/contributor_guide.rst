@@ -18,6 +18,14 @@ There are exceptions; for example, if you're making Python-specific utilities fo
 The Python bindings source code can be found in the ``bindings`` subfolder for each package.
 When you build the project, the bindings should also be built automatically.
 
+Bound methods and functions keep their C++ names (camelCase), and bound data members keep their snake_case names.
+Return results by value, and convert ``tl::expected`` results with ``unwrap_expected()`` (from ``roboplan_bindings/expected.hpp``) so that errors raise a ``RuntimeError`` in Python.
+Release the GIL (``nanobind::call_guard<nanobind::gil_scoped_release>()``) around long-running calls such as planning.
+
+Python tests live in ``<package>/bindings/test/test_*.py`` and load robot models through ``roboplan.example_models``.
+Register them with ``ament_add_pytest_test`` in ``bindings/test/CMakeLists.txt`` so colcon runs them too; ``roboplan_rrt/bindings/test`` is a good template.
+``pixi run lint`` runs ``scripts/check_package_rules.py``, which checks the naming and test registration rules above.
+
 ``nanobind`` has the ability to `generate stub files <https://nanobind.readthedocs.io/en/latest/typing.html#stub-generation>`_ for type checking and IDE integration.
 Depending on how you build the project, these stub files may be symbolic links or use a different version of ``nanobind`` than what we standardize on.
 The best way of making sure the stubs are up to date is by using Pixi:
