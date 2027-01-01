@@ -88,8 +88,9 @@ void init_optimal_ik(nanobind::module_& m) {
 
   nanobind::class_<ConfigurationTaskOptions>(m, "ConfigurationTaskOptions",
                                              "Parameters for ConfigurationTask.")
-      .def(nanobind::init<double, double, double, int>(), "task_gain"_a = 1.0, "lm_damping"_a = 0.0,
-           "tolerance"_a = 0.001, "priority"_a = 1)
+      .def(nanobind::init<double, double, double, int, bool>(), "task_gain"_a = 1.0,
+           "lm_damping"_a = 0.0, "tolerance"_a = 0.001, "priority"_a = 1,
+           "retarget_each_attempt"_a = false)
       .def_rw("task_gain", &ConfigurationTaskOptions::task_gain,
               "Task gain for low-pass filtering.")
       .def_rw("lm_damping", &ConfigurationTaskOptions::lm_damping, "Levenberg-Marquardt damping.")
@@ -98,7 +99,10 @@ void init_optimal_ik(nanobind::module_& m) {
               "reached.")
       .def_rw("priority", &ConfigurationTaskOptions::priority,
               "Priority level (1 = highest). Tasks at higher priority numbers are projected "
-              "into the nullspace of lower priority numbers. Must be >= 1.");
+              "into the nullspace of lower priority numbers. Must be >= 1.")
+      .def_rw("retarget_each_attempt", &ConfigurationTaskOptions::retarget_each_attempt,
+              "Whether solveIterativeIk() sets the target to the configuration each attempt starts "
+              "from, replacing the current one.");
 
   nanobind::class_<ConfigurationTask, Task>(m, "ConfigurationTask",
                                             "Task to reach a target joint configuration.")
@@ -108,6 +112,9 @@ void init_optimal_ik(nanobind::module_& m) {
       .def_rw("target_q", &ConfigurationTask::target_q, "Target joint configuration.")
       .def_rw("joint_weights", &ConfigurationTask::joint_weights,
               "Weights for each joint in the configuration task.")
+      .def_rw("retarget_each_attempt", &ConfigurationTask::retarget_each_attempt,
+              "Whether solveIterativeIk() sets the target to the configuration each attempt starts "
+              "from.")
       .def("setTargetConfiguration", &ConfigurationTask::setTargetConfiguration, "target"_a,
            "Sets the target joint configuration for this task, for runtime retargeting.");
 
@@ -353,7 +360,13 @@ void init_optimal_ik(nanobind::module_& m) {
               "pair.")
       .def_rw("fast_return", &IterativeSolveOptions::fast_return,
               "If true, returns the first configuration within the tolerances; otherwise keeps "
-              "iterating while the error still improves.");
+              "iterating while the error still improves.")
+      .def_rw("restart_fixed_joints", &IterativeSolveOptions::restart_fixed_joints,
+              "Joints of the group that the restarts keep at the start configuration; the others "
+              "are randomized. Assign a whole list, since reading this returns a copy.")
+      .def_rw("solution_constraints", &IterativeSolveOptions::solution_constraints,
+              "Constraints that the solution must also satisfy, as the planners check them. They "
+              "do not steer the steps. Assign a whole list, since reading this returns a copy.");
 
   nanobind::class_<Oink>(m, "Oink", "Optimal Inverse Kinematics solver.")
       .def(nanobind::init<const Scene&, const std::string&>(), nanobind::keep_alive<1, 2>(),

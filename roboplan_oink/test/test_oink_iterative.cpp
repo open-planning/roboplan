@@ -4,6 +4,7 @@
 
 #include <pinocchio/algorithm/joint-configuration.hpp>
 
+#include <roboplan/core/constraints.hpp>
 #include <roboplan/core/pose_utils.hpp>
 #include <roboplan/core/scene.hpp>
 #include <roboplan_example_models/resources.hpp>
@@ -251,6 +252,53 @@ TEST_F(SolveIterativeIkTest, RestartsFromBadSeed) {
                     q_bad, {frameTask(q_goal)}, {}, limits_, {},
                     IterativeSolveOptions{.max_iters = 20, .max_time = 1.0, .max_restarts = 20}),
                 q_goal);
+}
+
+TEST_F(SolveIterativeIkTest, RestartsKeepFixedJointsAndRetargetPosture) {
+  // The goal is unreachable, so every attempt fails and the posture's target ends up as the
+  // configuration that the last restart started from.
+  auto task = frameTask(q_);
+  Eigen::Matrix4d target = task->target_pose.tform;
+  target(2, 3) += 10.0;
+  task->setTargetFrameTransform(target);
+  auto posture = std::make_shared<ConfigurationTask>(
+      *oink_, Eigen::VectorXd::Zero(oink_->q_indices.size()), Eigen::VectorXd::Ones(nv_),
+      ConfigurationTaskOptions{.priority = 2, .retarget_each_attempt = true});
+
+  IterativeSolveOptions options{.max_time = 10.0, .max_restarts = 1};
+  options.restart_fixed_joints = {"shoulder_pan_joint", "elbow_joint"};
+  ASSERT_FALSE(oink_->solveIterativeIk(q_, {task}, {posture}, limits_, {}, options));
+  const auto fixed = scene_->getJointPositionIndices(options.restart_fixed_joints);
+  EXPECT_EQ(posture->target_q(fixed), q_(fixed));
+  for (const auto i : scene_->getJointPositionIndices({"shoulder_lift_joint", "wrist_1_joint"})) {
+    EXPECT_NE(posture->target_q[i], q_[i]);
+    EXPECT_NE(posture->target_q[i], 0.0);
+  }
+}
+
+TEST_F(SolveIterativeIkTest, RestartsUntilSolutionConstraintsAreSatisfied) {
+  // Start with the elbow on the other side from q_, with the tool near its pose at q_, and require
+  // the elbow (the origin of forearm_link) to be where it is at q_.
+  Eigen::VectorXd q_flipped = q_;
+  q_flipped.head(6) << 0.3, 0.2, -1.4, 0.4, -1.5, 0.2;
+  TaskSpaceVector bounds = TaskSpaceVector::Constant(std::numeric_limits<double>::infinity());
+  bounds.head<3>().setConstant(0.05);
+  const auto elbow = std::make_shared<PoseConstraint>(
+      scene_, "", "forearm_link", -bounds, bounds, scene_->forwardKinematics(q_, "forearm_link"));
+
+  IterativeSolveOptions options{.max_time = 10.0, .max_restarts = 0};
+  options.solution_constraints = {elbow};
+  const auto rejected =
+      oink_->solveIterativeIk(q_flipped, {frameTask(q_)}, {}, limits_, {}, options);
+  ASSERT_FALSE(rejected);
+  EXPECT_NE(rejected.error().find("solution constraint 0"), std::string::npos) << rejected.error();
+
+  options.max_restarts = 200;
+  oink_->setRngSeed(42);
+  const auto solution =
+      oink_->solveIterativeIk(q_flipped, {frameTask(q_)}, {}, limits_, {}, options);
+  expectReaches(solution, q_);
+  EXPECT_TRUE(elbow->satisfies(*solution));
 }
 
 TEST_F(SolveIterativeIkTest, UnreachableGoalFails) {

@@ -98,12 +98,13 @@ BASE_JOINT = "base_joint"
 LIFT_GROUP = "base_arms"
 
 # Each hand can grasp the bar either way round its approach axis.
-# A pick is solved with a goal for each hand, from a seed with the base BASE_STANDOFF
+# A pick is solved with a goal for each hand, from seeds with the base BASE_STANDOFF
 # behind the object, facing it, and the rest of the joints random.
 HAND_FLIPS = list(itertools.product((False, True), repeat=2))
 BASE_STANDOFF = 0.65
 JOINT_LIMIT_MARGIN = 0.04
-IK_ATTEMPTS = 20
+PICK_RESTARTS = 5
+GRASP_ATTEMPTS = 20
 POSTURE_WEIGHT = 0.05
 
 APPROACH_DISTANCE = 0.1
@@ -237,7 +238,7 @@ def set_fingers(
 class GraspSolver:
     """Solves for ways of picking up the object with both hands and putting it down."""
 
-    def __init__(self, scene: Scene, group_name: str):
+    def __init__(self, scene: Scene, group_name: str, rng_seed: int):
         self.scene = scene
         self.group_name = group_name
         group_info = scene.getJointGroupInfo(group_name)
@@ -251,14 +252,21 @@ class GraspSolver:
             name for name in group_info.joint_names if name != BASE_JOINT
         ]
 
-        self.ik_options = IterativeSolveOptions()
-        self.ik_options.max_iters = 200
-        self.ik_options.max_time = 0.5
-        self.ik_options.max_restarts = 0
-        self.ik_options.max_stagnant_iters = 20
-        self.ik_options.check_collisions = True
+        # Picks restart from random seeds, but with the base kept in front of the object. The other
+        # solves must stay near their seed, so they don't restart.
+        self.pick_options = self.make_ik_options(max_restarts=PICK_RESTARTS)
+        self.pick_options.restart_fixed_joints = [BASE_JOINT]
+        self.nearby_options = self.make_ik_options(max_restarts=0)
 
         self.oink = Oink(scene, group_name)
+        self.oink.setRngSeed(rng_seed)
+        # Stay near the seed of each attempt, restarts included.
+        self.posture_task = ConfigurationTask(
+            self.oink,
+            scene.getCurrentJointPositions()[self.q_indices],
+            np.full(self.oink.num_variables, POSTURE_WEIGHT),
+            ConfigurationTaskOptions(priority=2, retarget_each_attempt=True),
+        )
         lower, upper = scene.getPositionLimitVectors(group_name, collapsed=True)
         margin = JOINT_LIMIT_MARGIN * (upper - lower)
         finite = np.isfinite(margin)  # Leave unlimited joints unlimited.
@@ -271,14 +279,25 @@ class GraspSolver:
             max_pullback=0.2,
         )
 
+    @staticmethod
+    def make_ik_options(max_restarts: int) -> IterativeSolveOptions:
+        options = IterativeSolveOptions()
+        options.max_iters = 200
+        options.max_time = 0.5 * (max_restarts + 1)
+        options.max_restarts = max_restarts
+        options.max_stagnant_iters = 20
+        options.check_collisions = True
+        return options
+
     def solve_ik(
         self,
         world_T_tcps: list[np.ndarray],
         left_T_right: np.ndarray | None,
         q_seed: np.ndarray,
+        options: IterativeSolveOptions,
     ) -> np.ndarray | None:
         """
-        Solves for the hands at world poses, left first, staying near the seed.
+        Solves for the hands at world poses, left first, staying near the seed of the attempt.
         """
         goal_tasks = []
         for frame, world_T_tcp in zip(GRASP_FRAMES, world_T_tcps):
@@ -299,16 +318,9 @@ class GraspSolver:
             q = self.oink.solveIterativeIk(
                 self.scene.toFullJointPositions(self.group_name, q_seed),
                 goal_tasks,
-                extra_tasks=[
-                    ConfigurationTask(
-                        self.oink,
-                        q_seed,
-                        np.full(self.oink.num_variables, POSTURE_WEIGHT),
-                        ConfigurationTaskOptions(priority=2),
-                    )
-                ],
+                extra_tasks=[self.posture_task],
                 constraints=constraints,
-                options=self.ik_options,
+                options=options,
             )
         except RuntimeError:
             return None
@@ -324,6 +336,8 @@ class GraspSolver:
         """
         Solves for the grasp of the object at a pose and the pre-grasp above it, with the right
         hand held at left_T_right from the left, or given its own goal if that is None.
+
+        Without left_T_right, this is a pick, whose grasp may restart away from the seed.
         """
         object_T_tcps = get_object_T_tcps(hand_flips)
         if left_T_right is not None:
@@ -332,6 +346,7 @@ class GraspSolver:
             [world_T_object @ object_T_tcp for object_T_tcp in object_T_tcps],
             left_T_right,
             q_seed,
+            self.pick_options if left_T_right is None else self.nearby_options,
         )
         if q_grasp is None:
             return None
@@ -339,6 +354,7 @@ class GraspSolver:
             [above(world_T_object) @ object_T_tcp for object_T_tcp in object_T_tcps],
             left_T_right,
             q_grasp,
+            self.nearby_options,
         )
         if q_above is None:
             return None
@@ -355,14 +371,15 @@ class GraspSolver:
         the hands holding it the same way at both.
 
         Each pick is solved from a random seed with the base in front of the object, and its
-        place from the pick, with the base moved along with the object.
+        place from the pick, with the base moved along with the object. A pick that has no
+        pre-grasp or place is dropped for one from another seed.
 
         Returns a (pick, place) grasp pair.
         """
         q_reference = self.scene.getCurrentJointPositions()
         base_xy = world_T_src[:2, 3] - [BASE_STANDOFF, 0.0]
         q_reference[self.base_indices] = [*base_xy, 1.0, 0.0]
-        for _ in range(IK_ATTEMPTS):
+        for _ in range(GRASP_ATTEMPTS):
             q_seed = self.scene.randomCollisionFreePositions(
                 self.seed_joint_names, q_reference
             )
@@ -670,7 +687,7 @@ def main(
     viz.display(q_home)
 
     scene.setRngSeed(rng_seed)
-    grasp_solver = GraspSolver(scene, group_name)
+    grasp_solver = GraspSolver(scene, group_name, rng_seed)
     planner = MotionPlanner(
         scene, viz, group_name, max_planning_time, carry_planning_time, rng_seed
     )

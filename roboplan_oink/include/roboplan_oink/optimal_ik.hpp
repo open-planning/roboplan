@@ -9,6 +9,7 @@
 #include <Eigen/Eigenvalues>
 #include <tl/expected.hpp>
 
+#include <roboplan/core/constraints.hpp>
 #include <roboplan/core/scene.hpp>
 #include <roboplan/core/scene_context.hpp>
 #include <roboplan/core/types.hpp>
@@ -53,6 +54,13 @@ struct IterativeSolveOptions {
   /// @details Otherwise keeps iterating while the error still improves, so the result is as
   /// accurate as the solver can make it.
   bool fast_return = true;
+
+  /// @brief Joints of the group that the restarts keep at the start configuration (for example,
+  /// the planar joint of a mobile manipulator). The others are randomized.
+  std::vector<std::string> restart_fixed_joints = {};
+
+  /// @brief Constraints that the solution must also satisfy.
+  std::vector<std::shared_ptr<Constraint>> solution_constraints = {};
 };
 
 /// @brief Abstract base class for IK tasks.
@@ -97,6 +105,10 @@ struct Task {
   /// @brief The error from the last computeError() relative to this task's own tolerance, so a
   /// value of at most 1 means the task is reached. Used by Oink::solveIterativeIk().
   virtual double normalizedError() const = 0;
+
+  /// @brief Called by Oink::solveIterativeIk() at the start of each attempt, restarts included.
+  /// @param q_attempt_start The full configuration the attempt starts from (size model.nq).
+  virtual void startAttempt(const Eigen::VectorXd& /*q_attempt_start*/) {}
 
   /// @brief Compute QP objective matrices (H, c) for this task.
   ///
@@ -438,7 +450,8 @@ struct Oink {
   /// @details Repeats solveIk -> integrate -> clamp until every goal task is within its own
   /// tolerance (Task::normalizedError), every constraint violation is within tolerance, and every
   /// barrier is non-negative at the result. When the error stops improving short of that, it
-  /// restarts from a random configuration of the joint group; hard constraints such as
+  /// restarts from `q_start` with the joints of the group randomized, except for
+  /// IterativeSolveOptions::restart_fixed_joints; hard constraints such as
   /// RelativePoseConstraint pull the random seed back onto their manifold as the iteration
   /// proceeds. Collision avoidance is opt-in through a SelfCollisionBarrier. The restarts are drawn
   /// from the RNG seeded by setRngSeed().

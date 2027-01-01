@@ -161,7 +161,7 @@ class FrameTask(Task):
 class ConfigurationTaskOptions:
     """Parameters for ConfigurationTask."""
 
-    def __init__(self, task_gain: float = 1.0, lm_damping: float = 0.0, tolerance: float = 0.001, priority: int = 1) -> None: ...
+    def __init__(self, task_gain: float = 1.0, lm_damping: float = 0.0, tolerance: float = 0.001, priority: int = 1, retarget_each_attempt: bool = False) -> None: ...
 
     @property
     def task_gain(self) -> float:
@@ -195,6 +195,15 @@ class ConfigurationTaskOptions:
     @priority.setter
     def priority(self, arg: int, /) -> None: ...
 
+    @property
+    def retarget_each_attempt(self) -> bool:
+        """
+        Whether solveIterativeIk() sets the target to the configuration each attempt starts from, replacing the current one.
+        """
+
+    @retarget_each_attempt.setter
+    def retarget_each_attempt(self, arg: bool, /) -> None: ...
+
 class ConfigurationTask(Task):
     """Task to reach a target joint configuration."""
 
@@ -213,6 +222,15 @@ class ConfigurationTask(Task):
 
     @joint_weights.setter
     def joint_weights(self, arg: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], /) -> None: ...
+
+    @property
+    def retarget_each_attempt(self) -> bool:
+        """
+        Whether solveIterativeIk() sets the target to the configuration each attempt starts from.
+        """
+
+    @retarget_each_attempt.setter
+    def retarget_each_attempt(self, arg: bool, /) -> None: ...
 
     def setTargetConfiguration(self, target: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> None:
         """
@@ -765,6 +783,24 @@ class IterativeSolveOptions:
 
     @fast_return.setter
     def fast_return(self, arg: bool, /) -> None: ...
+
+    @property
+    def restart_fixed_joints(self) -> list[str]:
+        """
+        Joints of the group that the restarts keep at the start configuration; the others are randomized. Assign a whole list, since reading this returns a copy.
+        """
+
+    @restart_fixed_joints.setter
+    def restart_fixed_joints(self, arg: Sequence[str], /) -> None: ...
+
+    @property
+    def solution_constraints(self) -> list[roboplan.core._core_ext.Constraint]:
+        """
+        Constraints that the solution must also satisfy, as the planners check them. They do not steer the steps. Assign a whole list, since reading this returns a copy.
+        """
+
+    @solution_constraints.setter
+    def solution_constraints(self, arg: Sequence[roboplan.core._core_ext.Constraint], /) -> None: ...
 
 class Oink:
     """Optimal Inverse Kinematics solver."""

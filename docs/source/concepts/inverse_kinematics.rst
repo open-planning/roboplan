@@ -685,10 +685,11 @@ Iterative Solves
 
 ``solveIk`` computes one step.
 ``solveIterativeIk`` repeats it from a start configuration until every *goal task* is within its own tolerance, every constraint's ``computeViolation`` is within tolerance, and every barrier is non-negative.
-It restarts from a random configuration when the error stops improving short of that.
+When the error stops improving short of that, it restarts from the start configuration with the joints of the group randomized, except for those in ``restart_fixed_joints`` (e.g., a mobile base).
 Each task reports its progress through ``normalizedError``, its error divided by its own tolerances (e.g., ``position_tolerance`` and ``orientation_tolerance`` on a ``FrameTask``), so a value of at most 1 means reached; a custom task implements this alongside ``computeError``.
 Tasks that only regularize, such as a nullspace ``ConfigurationTask``, go in ``extra_tasks`` so they are solved but not required to converge.
 While collision avoidance during solves is opt-in through a ``SelfCollisionBarrier``, this barrier only evaluates its closest pairs, so ``check_collisions=True`` adds a full collision check of the solution.
+To use the solution as the goal of a constrained plan, pass the planner's constraints as ``solution_constraints``: a solution that does not satisfy them is rejected, and the solve carries on.
 
 .. code-block:: python
 
@@ -696,10 +697,13 @@ While collision avoidance during solves is opt-in through a ``SelfCollisionBarri
 
    options = IterativeSolveOptions()
    options.max_restarts = 5
+   options.restart_fixed_joints = ["base_joint"]
+   options.solution_constraints = [pose_constraint]  # e.g., a roboplan.core.PoseConstraint
    q_solution = oink.solveIterativeIk(
        q_start, [frame_task], extra_tasks=[posture_task],
        constraints=constraints, barriers=barriers, options=options,
    )  # raises RuntimeError if no solution is found
 
+A nullspace ``ConfigurationTask`` with ``retarget_each_attempt=True`` is retargeted to the configuration each attempt starts from, so that it does not pull a restart back towards the start that failed.
 A hard ``RelativePoseConstraint`` pulls a random restart back onto its manifold, so a bimanual grasp can be solved with one goal task for one hand and the constraint holding the other.
 ``fast_return=False`` keeps iterating past the tolerances while the error still improves; the Cartesian planner leaves the default ``fast_return=True`` so that each dense path sample stops as soon as it is within tolerance, since further iterations can move a redundant arm far in joint space near a singularity.
