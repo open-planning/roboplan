@@ -4,7 +4,6 @@
 
 #include <pinocchio/algorithm/joint-configuration.hpp>
 
-#include <roboplan/core/constraints.hpp>
 #include <roboplan/core/pose_utils.hpp>
 #include <roboplan/core/scene.hpp>
 #include <roboplan_example_models/resources.hpp>
@@ -254,7 +253,7 @@ TEST_F(SolveIterativeIkTest, RestartsFromBadSeed) {
                 q_goal);
 }
 
-TEST_F(SolveIterativeIkTest, RestartsKeepFixedJointsAndRetargetPosture) {
+TEST_F(SolveIterativeIkTest, RestartsFromSamplerAndRetargetPosture) {
   // The goal is unreachable, so every attempt fails and the posture's target ends up as the
   // configuration that the last restart started from.
   auto task = frameTask(q_);
@@ -266,39 +265,54 @@ TEST_F(SolveIterativeIkTest, RestartsKeepFixedJointsAndRetargetPosture) {
       ConfigurationTaskOptions{.priority = 2, .retarget_each_attempt = true});
 
   IterativeSolveOptions options{.max_time = 10.0, .max_restarts = 1};
-  options.restart_fixed_joints = {"shoulder_pan_joint", "elbow_joint"};
-  ASSERT_FALSE(oink_->solveIterativeIk(q_, {task}, {posture}, limits_, {}, options));
-  const auto fixed = scene_->getJointPositionIndices(options.restart_fixed_joints);
-  EXPECT_EQ(posture->target_q(fixed), q_(fixed));
-  for (const auto i : scene_->getJointPositionIndices({"shoulder_lift_joint", "wrist_1_joint"})) {
-    EXPECT_NE(posture->target_q[i], q_[i]);
-    EXPECT_NE(posture->target_q[i], 0.0);
-  }
+  Eigen::VectorXd q_sampled;
+  options.restart_sampler = [&](const Eigen::VectorXd& q_start, SceneContext& context) {
+    EXPECT_EQ(q_start, q_);
+    q_sampled = q_start;
+    context.randomizeJointPositions({"shoulder_lift_joint", "wrist_1_joint"}, q_sampled);
+    return std::make_optional(q_sampled);
+  };
+  const auto solve = [&] {
+    oink_->setRngSeed(42);
+    q_sampled.resize(0);
+    EXPECT_FALSE(oink_->solveIterativeIk(q_, {task}, {posture}, limits_, {}, options));
+    return q_sampled;
+  };
+  const Eigen::VectorXd q_first = solve();
+  ASSERT_EQ(q_first.size(), q_.size());
+  EXPECT_NE(q_first, q_);
+  EXPECT_EQ(posture->target_q, q_first(oink_->q_indices));
+
+  // The sampler draws from the solver's RNG, so its seed reproduces the restart.
+  EXPECT_EQ(solve(), q_first);
 }
 
-TEST_F(SolveIterativeIkTest, RestartsUntilSolutionConstraintsAreSatisfied) {
-  // Start with the elbow on the other side from q_, with the tool near its pose at q_, and require
-  // the elbow (the origin of forearm_link) to be where it is at q_.
-  Eigen::VectorXd q_flipped = q_;
-  q_flipped.head(6) << 0.3, 0.2, -1.4, 0.4, -1.5, 0.2;
-  TaskSpaceVector bounds = TaskSpaceVector::Constant(std::numeric_limits<double>::infinity());
-  bounds.head<3>().setConstant(0.05);
-  const auto elbow = std::make_shared<PoseConstraint>(
-      scene_, "", "forearm_link", -bounds, bounds, scene_->forwardKinematics(q_, "forearm_link"));
+TEST_F(SolveIterativeIkTest, RestartSamplerFailures) {
+  auto task = frameTask(q_);
+  Eigen::Matrix4d target = task->target_pose.tform;
+  target(2, 3) += 10.0;
+  task->setTargetFrameTransform(target);
+  IterativeSolveOptions options{.max_time = 10.0, .max_restarts = 3};
 
-  IterativeSolveOptions options{.max_time = 10.0, .max_restarts = 0};
-  options.solution_constraints = {elbow};
-  const auto rejected =
-      oink_->solveIterativeIk(q_flipped, {frameTask(q_)}, {}, limits_, {}, options);
-  ASSERT_FALSE(rejected);
-  EXPECT_NE(rejected.error().find("solution constraint 0"), std::string::npos) << rejected.error();
+  // A restart without a configuration is skipped, and the next one still runs.
+  size_t calls = 0;
+  options.restart_sampler = [&](const Eigen::VectorXd&,
+                                SceneContext&) -> std::optional<Eigen::VectorXd> {
+    ++calls;
+    return std::nullopt;
+  };
+  const auto skipped = oink_->solveIterativeIk(q_, {task}, {}, limits_, {}, options);
+  ASSERT_FALSE(skipped);
+  EXPECT_EQ(calls, options.max_restarts);
+  EXPECT_NE(skipped.error().find("sampler found no configuration"), std::string::npos)
+      << skipped.error();
 
-  options.max_restarts = 200;
-  oink_->setRngSeed(42);
-  const auto solution =
-      oink_->solveIterativeIk(q_flipped, {frameTask(q_)}, {}, limits_, {}, options);
-  expectReaches(solution, q_);
-  EXPECT_TRUE(elbow->satisfies(*solution));
+  options.restart_sampler = [](const Eigen::VectorXd& q_start, SceneContext&) {
+    return std::make_optional<Eigen::VectorXd>(q_start.head(q_start.size() - 1));
+  };
+  const auto wrong_size = oink_->solveIterativeIk(q_, {task}, {}, limits_, {}, options);
+  ASSERT_FALSE(wrong_size);
+  EXPECT_NE(wrong_size.error().find("expected"), std::string::npos) << wrong_size.error();
 }
 
 TEST_F(SolveIterativeIkTest, UnreachableGoalFails) {

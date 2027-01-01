@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Annotated, overload
 
 import numpy
@@ -785,22 +785,13 @@ class IterativeSolveOptions:
     def fast_return(self, arg: bool, /) -> None: ...
 
     @property
-    def restart_fixed_joints(self) -> list[str]:
+    def restart_sampler(self) -> Callable[[Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], roboplan.core._core_ext.SceneContext], Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None]:
         """
-        Joints of the group that the restarts keep at the start configuration; the others are randomized. Assign a whole list, since reading this returns a copy.
-        """
-
-    @restart_fixed_joints.setter
-    def restart_fixed_joints(self, arg: Sequence[str], /) -> None: ...
-
-    @property
-    def solution_constraints(self) -> list[roboplan.core._core_ext.Constraint]:
-        """
-        Constraints that the solution must also satisfy, as the planners check them. They do not steer the steps. Assign a whole list, since reading this returns a copy.
+        Function of (q_start, context) that samples the full configuration each restart starts from, or returns None to skip the restart. Draw from the context's RNG for Oink.setRngSeed() to apply, and do not keep the context after returning. If None, all the joints of the group are randomized.
         """
 
-    @solution_constraints.setter
-    def solution_constraints(self, arg: Sequence[roboplan.core._core_ext.Constraint], /) -> None: ...
+    @restart_sampler.setter
+    def restart_sampler(self, sampler: Callable[[Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], roboplan.core._core_ext.SceneContext], Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None] | None) -> None: ...
 
 class Oink:
     """Optimal Inverse Kinematics solver."""

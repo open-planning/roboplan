@@ -252,10 +252,14 @@ class GraspSolver:
             name for name in group_info.joint_names if name != BASE_JOINT
         ]
 
-        # Picks restart from random seeds, but with the base kept in front of the object. The other
-        # solves must stay near their seed, so they don't restart.
+        # Picks restart from random collision-free seeds, but with the base kept in front of the
+        # object. The other solves must stay near their seed, so they don't restart.
         self.pick_options = self.make_ik_options(max_restarts=PICK_RESTARTS)
-        self.pick_options.restart_fixed_joints = [BASE_JOINT]
+        # Don't capture self in the sampler, since it owns the options.
+        seed_joint_names = self.seed_joint_names
+        self.pick_options.restart_sampler = lambda q_start, context: (
+            context.randomCollisionFreePositions(seed_joint_names, q_start)
+        )
         self.nearby_options = self.make_ik_options(max_restarts=0)
 
         self.oink = Oink(scene, group_name)

@@ -685,11 +685,11 @@ Iterative Solves
 
 ``solveIk`` computes one step.
 ``solveIterativeIk`` repeats it from a start configuration until every *goal task* is within its own tolerance, every constraint's ``computeViolation`` is within tolerance, and every barrier is non-negative.
-When the error stops improving short of that, it restarts from the start configuration with the joints of the group randomized, except for those in ``restart_fixed_joints`` (e.g., a mobile base).
+When the error stops improving short of that, it restarts from the start configuration with the joints of the group randomized.
+To choose the restarts instead (e.g., to keep a mobile base near the start, or to only restart from collision-free configurations), set ``restart_sampler`` to a function that returns the full configuration to restart from, or ``None`` to skip that restart.
 Each task reports its progress through ``normalizedError``, its error divided by its own tolerances (e.g., ``position_tolerance`` and ``orientation_tolerance`` on a ``FrameTask``), so a value of at most 1 means reached; a custom task implements this alongside ``computeError``.
 Tasks that only regularize, such as a nullspace ``ConfigurationTask``, go in ``extra_tasks`` so they are solved but not required to converge.
 While collision avoidance during solves is opt-in through a ``SelfCollisionBarrier``, this barrier only evaluates its closest pairs, so ``check_collisions=True`` adds a full collision check of the solution.
-To use the solution as the goal of a constrained plan, pass the planner's constraints as ``solution_constraints``: a solution that does not satisfy them is rejected, and the solve carries on.
 
 .. code-block:: python
 
@@ -697,8 +697,10 @@ To use the solution as the goal of a constrained plan, pass the planner's constr
 
    options = IterativeSolveOptions()
    options.max_restarts = 5
-   options.restart_fixed_joints = ["base_joint"]
-   options.solution_constraints = [pose_constraint]  # e.g., a roboplan.core.PoseConstraint
+   # Keep the base at the start, and randomize the arm until it is collision-free.
+   options.restart_sampler = lambda q_start, context: (
+       context.randomCollisionFreePositions(arm_joint_names, q_start)
+   )
    q_solution = oink.solveIterativeIk(
        q_start, [frame_task], extra_tasks=[posture_task],
        constraints=constraints, barriers=barriers, options=options,

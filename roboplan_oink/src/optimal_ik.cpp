@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -595,24 +594,8 @@ tl::expected<Eigen::VectorXd, std::string> Oink::solveIterativeIk(
   const std::chrono::duration<double> timeout(options.max_time);
   const Scene& scene = context_->getScene();
 
-  const auto& fixed_joints = options.restart_fixed_joints;
-  for (const auto& name : fixed_joints) {
-    if (std::ranges::find(joint_names, name) == joint_names.end()) {
-      return tl::make_unexpected("Restart fixed joint '" + name + "' is not in the joint group");
-    }
-  }
-  std::vector<std::string> restart_joints;
-  if (options.max_restarts > 0) {
-    std::ranges::copy_if(joint_names, std::back_inserter(restart_joints),
-                         [&](const std::string& name) {
-                           return std::ranges::find(fixed_joints, name) == fixed_joints.end();
-                         });
-  }
-
   std::vector<std::shared_ptr<Task>> tasks(goal_tasks.begin(), goal_tasks.end());
   tasks.insert(tasks.end(), extra_tasks.begin(), extra_tasks.end());
-
-  std::string last_error;
 
   // Worst error at `q` over the goal tasks, constraints, and barriers, each relative to its own
   // tolerance, so a value of at most 1 means `q` is a solution.
@@ -642,15 +625,14 @@ tl::expected<Eigen::VectorXd, std::string> Oink::solveIterativeIk(
     if (options.check_collisions && context_->hasCollisions(q)) {
       error = kInfinity;
     }
-    // Only an otherwise valid solution is worth checking. One that fails keeps iterating, and
-    // restarts once it stagnates.
-    for (size_t i = 0; error <= 1.0 && i < options.solution_constraints.size(); ++i) {
-      if (!options.solution_constraints[i]->satisfies(q)) {
-        last_error = "the solution does not satisfy solution constraint " + std::to_string(i);
-        error = kInfinity;
-      }
-    }
     return error;
+  };
+
+  std::string last_error;
+  const auto timed_out = [&] { return std::chrono::steady_clock::now() - start_time > timeout; };
+  const auto timeout_error = [&] {
+    return tl::make_unexpected("Iterative IK solve timed out" +
+                               (last_error.empty() ? "" : ": " + last_error));
   };
 
   Eigen::VectorXd q = q_start;
@@ -658,9 +640,26 @@ tl::expected<Eigen::VectorXd, std::string> Oink::solveIterativeIk(
   Eigen::VectorXd delta_q_full = Eigen::VectorXd::Zero(scene.getModel().nv);
   for (size_t attempt = 0; attempt <= options.max_restarts; ++attempt) {
     if (attempt > 0) {
-      // From the start, as the last attempt also moved the fixed joints.
-      q = q_start;
-      context_->randomizeJointPositions(restart_joints, q);
+      // Skipped restarts never reach the check between steps.
+      if (timed_out()) {
+        return timeout_error();
+      }
+      if (options.restart_sampler) {
+        auto q_restart = options.restart_sampler(q_start, *context_);
+        if (!q_restart) {
+          last_error = "the restart sampler found no configuration";
+          continue;
+        }
+        if (q_restart->size() != q_start.size()) {
+          return tl::make_unexpected("The restart sampler returned " +
+                                     std::to_string(q_restart->size()) + " positions, expected " +
+                                     std::to_string(q_start.size()));
+        }
+        q = std::move(*q_restart);
+      } else {
+        q = q_start;
+        context_->randomizeJointPositions(joint_names, q);
+      }
     }
     for (const auto& task : tasks) {
       task->startAttempt(q);
@@ -669,9 +668,8 @@ tl::expected<Eigen::VectorXd, std::string> Oink::solveIterativeIk(
     double error = kInfinity;
     size_t stagnant = 0;
     for (size_t iter = 0; iter < options.max_iters; ++iter) {
-      if (std::chrono::steady_clock::now() - start_time > timeout) {
-        return tl::make_unexpected("Iterative IK solve timed out" +
-                                   (last_error.empty() ? "" : ": " + last_error));
+      if (timed_out()) {
+        return timeout_error();
       }
       delta_q.setZero();
       // A failed step solve leaves q unchanged, so move on to the next seed instead.
