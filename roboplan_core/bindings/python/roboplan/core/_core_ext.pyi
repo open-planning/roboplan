@@ -797,6 +797,9 @@ class PoseConstraint(Constraint):
     def tform(self) -> Annotated[NDArray[numpy.float64], dict(shape=(4, 4), order='F')]:
         """The pose of the region frame relative to the reference frame."""
 
+    @tform.setter
+    def tform(self, arg: Annotated[NDArray[numpy.float64], dict(shape=(4, 4), order='F')], /) -> None: ...
+
     @property
     def lower_bounds(self) -> Annotated[NDArray[numpy.float64], dict(shape=(6), order='C')]:
         """The lower bounds on the frame's task space displacement."""
@@ -816,6 +819,23 @@ class PoseConstraint(Constraint):
         """
         The orientation residual norm, in radians, below which the constraint is satisfied.
         """
+
+class CenterOfMassConstraint(Constraint):
+    """
+    Constrains the robot's center of mass to a world-frame box or support polygon.
+    """
+
+    @overload
+    def __init__(self, scene: Scene, group_name: str, lower_bounds: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')], upper_bounds: Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')], tolerance: float = 0.001) -> None: ...
+
+    @overload
+    def __init__(self, scene: Scene, group_name: str, contact_points: Annotated[NDArray[numpy.float64], dict(shape=(None, 2), order='F')], margin: float = 0.0, tolerance: float = 0.001) -> None:
+        """
+        Keeps the center of mass inside the convex hull of world-frame xy contact points, shrunk by a margin.
+        """
+
+    def computeCenterOfMass(self, q: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> Annotated[NDArray[numpy.float64], dict(shape=(3), order='C')]:
+        """Computes the world-frame center of mass at a configuration."""
 
 class ConstraintProjectorOptions:
     """Options struct for constraint projection."""

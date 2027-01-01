@@ -633,6 +633,52 @@ TEST_F(RoboPlanRRTTest, ConcurrentSeededPlansMatchTheSerialPlan) {
   EXPECT_EQ(mismatches.load(), 0);
 }
 
+TEST(RoboPlanFloatingRRTTest, PlanWithFloatingBase) {
+  const auto model_prefix = example_models::get_package_models_dir();
+  // Make the joint between the arm and the world a floating one.
+  auto urdf = loadTextFile(model_prefix / "ur_robot_model" / "ur5_gripper.urdf");
+  const std::string fixed_joint = R"(<joint name="world_joint" type="fixed">)";
+  urdf.replace(urdf.find(fixed_joint), fixed_joint.size(),
+               R"(<joint name="world_joint" type="floating">)");
+  auto scene = std::make_shared<Scene>(
+      "floating_scene",
+      loadUrdfSceneDescriptionFromXml(urdf, {example_models::get_package_share_dir()}));
+  ASSERT_TRUE(scene->importSrdf(loadTextFile(model_prefix / "ur_robot_model" / "ur5_gripper.srdf"))
+                  .has_value());
+  ASSERT_TRUE(scene
+                  ->addBoxGeometry("wall", "universe", Box(0.3, 2.0, 2.0),
+                                   Eigen::Matrix4d::Identity(), Eigen::Vector4d::Ones())
+                  .has_value());
+  scene->setRngSeed(1234);
+
+  // Start and end on opposite sides of the wall, each with a random base rotation. The base
+  // position is sampled within 2 m of the origin, which leaves room to go around the wall.
+  JointConfiguration start, goal;
+  start.positions = scene->randomCollisionFreePositions().value();
+  start.positions.head<3>() << -1.5, 0.0, 0.0;
+  goal.positions = scene->randomCollisionFreePositions().value();
+  goal.positions.head<3>() << 1.5, 0.0, 0.0;
+  ASSERT_FALSE(scene->hasCollisions(start.positions));
+  ASSERT_FALSE(scene->hasCollisions(goal.positions));
+  ASSERT_TRUE(hasCollisionsAlongPath(*scene, start.positions, goal.positions, 0.01));
+
+  RRTOptions options;
+  options.rrt_connect = true;
+  options.max_nodes = 10000;
+  options.max_connection_distance = 1.0;
+  options.collision_check_step_size = 0.02;
+  RRT rrt(scene, options);
+  rrt.setRngSeed(1234);
+  const auto path = rrt.plan(start, goal);
+  ASSERT_TRUE(path.has_value()) << path.error();
+  EXPECT_GT(path->positions.size(), 2u);
+  for (size_t i = 0; i + 1 < path->positions.size(); ++i) {
+    EXPECT_TRUE(scene->isValidConfiguration(path->positions.at(i)));
+    EXPECT_FALSE(hasCollisionsAlongPath(*scene, path->positions.at(i), path->positions.at(i + 1),
+                                        options.collision_check_step_size));
+  }
+}
+
 /// @brief Fixture for the pose constraint and constrained planning tests.
 /// @details Constrains the UR5 tool frame to hold its z axis near vertical, leaving position and
 /// the rotation about that axis free. The nominal orientation is a half turn about x, so a zero

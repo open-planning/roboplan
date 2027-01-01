@@ -62,7 +62,7 @@ makeJointGroupInfo(const pinocchio::Model& model, const std::vector<std::string>
 /// @brief Collapses a joint position vector's continuous joints for downstream algorithms.
 /// @details That is, positions that are expressed as [cos(theta), sin(theta)] will be collapsed
 /// to [theta], with theta = atan2(sin, cos) in [-pi, pi]. The same applies to the rotation of
-/// planar joints.
+/// planar joints, and the quaternion of a floating joint is collapsed to a rotation vector.
 /// @param scene The scene from which to look up joint information.
 /// @param group_name The name of the joint group corresponding to the position vector.
 /// @param q_orig The original position vector.

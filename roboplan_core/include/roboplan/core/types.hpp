@@ -131,10 +131,11 @@ struct JointGroupInfo {
   /// @brief The velocity vector indices in the group.
   Eigen::VectorXi v_indices;
 
-  /// @brief Whether the group has any continuous degrees of freedom.
+  /// @brief Whether the group has any continuous, planar, or floating joints.
   bool has_continuous_dofs{false};
 
-  /// @brief The number of position DOFs with each continuous rotation collapsed to one angle.
+  /// @brief The number of position DOFs with each continuous rotation collapsed to one angle,
+  /// and each floating joint's quaternion collapsed to a rotation vector.
   /// @details The full (expanded) count is q_indices.size().
   size_t nq_collapsed;
 
