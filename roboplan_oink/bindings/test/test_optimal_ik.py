@@ -8,7 +8,6 @@ import pytest
 from roboplan.core import (
     CartesianConfiguration,
     Scene,
-    SceneContext,
     loadUrdfSceneDescription,
 )
 from roboplan.example_models import get_package_models_dir, get_package_share_dir
@@ -30,7 +29,7 @@ def test_solve_iterative_ik_restart_options() -> None:
     scene = Scene("test_scene", description)
     scene.importSrdf((model_dir / "ur5_gripper.srdf").read_text())
     oink = Oink(scene, "arm")
-    oink.setRngSeed(42)
+    scene.setRngSeed(42)
     q_arm = np.array([0.0, -1.0, 1.0, -1.5, -1.5, 0.0])
     q_start = scene.toFullJointPositions("arm", q_arm)
 
@@ -53,10 +52,10 @@ def test_solve_iterative_ik_restart_options() -> None:
     assert options.restart_sampler is None
     sampled = []
 
-    def sample_restart(q: np.ndarray, context: SceneContext) -> np.ndarray | None:
+    def sample_restart(q: np.ndarray) -> np.ndarray | None:
         np.testing.assert_array_equal(q, q_start)
         sampled.append(
-            context.randomCollisionFreePositions(scene.getJointNames()[1:6], q)
+            scene.randomCollisionFreePositions(scene.getJointNames()[1:6], q)
         )
         return sampled[-1]
 
@@ -71,7 +70,7 @@ def test_solve_iterative_ik_restart_options() -> None:
     assert np.all(posture.target_q[1:] != q_arm[1:])
 
     # Errors in the sampler reach the caller, and None restores the default.
-    def failing_sampler(q: np.ndarray, context: SceneContext) -> None:
+    def failing_sampler(q: np.ndarray) -> None:
         raise ValueError("sampler error")
 
     options.restart_sampler = failing_sampler

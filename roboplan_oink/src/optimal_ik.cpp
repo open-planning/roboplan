@@ -628,25 +628,19 @@ tl::expected<Eigen::VectorXd, std::string> Oink::solveIterativeIk(
     return error;
   };
 
-  std::string last_error;
-  const auto timed_out = [&] { return std::chrono::steady_clock::now() - start_time > timeout; };
-  const auto timeout_error = [&] {
-    return tl::make_unexpected("Iterative IK solve timed out" +
-                               (last_error.empty() ? "" : ": " + last_error));
-  };
-
   Eigen::VectorXd q = q_start;
   Eigen::VectorXd delta_q(num_variables);
   Eigen::VectorXd delta_q_full = Eigen::VectorXd::Zero(scene.getModel().nv);
+  std::string last_error;
   for (size_t attempt = 0; attempt <= options.max_restarts; ++attempt) {
     if (attempt > 0) {
-      // Skipped restarts never reach the check between steps.
-      if (timed_out()) {
-        return timeout_error();
-      }
       if (options.restart_sampler) {
-        auto q_restart = options.restart_sampler(q_start, *context_);
+        const auto q_restart = options.restart_sampler(q_start);
         if (!q_restart) {
+          // Skipping the attempt also skips the timeout check between its steps.
+          if (std::chrono::steady_clock::now() - start_time > timeout) {
+            return tl::make_unexpected("Iterative IK solve timed out");
+          }
           last_error = "the restart sampler found no configuration";
           continue;
         }
@@ -655,7 +649,7 @@ tl::expected<Eigen::VectorXd, std::string> Oink::solveIterativeIk(
                                      std::to_string(q_restart->size()) + " positions, expected " +
                                      std::to_string(q_start.size()));
         }
-        q = std::move(*q_restart);
+        q = *q_restart;
       } else {
         q = q_start;
         context_->randomizeJointPositions(joint_names, q);
@@ -668,8 +662,8 @@ tl::expected<Eigen::VectorXd, std::string> Oink::solveIterativeIk(
     double error = kInfinity;
     size_t stagnant = 0;
     for (size_t iter = 0; iter < options.max_iters; ++iter) {
-      if (timed_out()) {
-        return timeout_error();
+      if (std::chrono::steady_clock::now() - start_time > timeout) {
+        return tl::make_unexpected("Iterative IK solve timed out");
       }
       delta_q.setZero();
       // A failed step solve leaves q unchanged, so move on to the next seed instead.

@@ -265,26 +265,19 @@ TEST_F(SolveIterativeIkTest, RestartsFromSamplerAndRetargetPosture) {
       ConfigurationTaskOptions{.priority = 2, .retarget_each_attempt = true});
 
   IterativeSolveOptions options{.max_time = 10.0, .max_restarts = 1};
+  SceneContext context(*scene_);
+  context.setRngSeed(42);
   Eigen::VectorXd q_sampled;
-  options.restart_sampler = [&](const Eigen::VectorXd& q_start, SceneContext& context) {
+  options.restart_sampler = [&](const Eigen::VectorXd& q_start) {
     EXPECT_EQ(q_start, q_);
     q_sampled = q_start;
     context.randomizeJointPositions({"shoulder_lift_joint", "wrist_1_joint"}, q_sampled);
     return std::make_optional(q_sampled);
   };
-  const auto solve = [&] {
-    oink_->setRngSeed(42);
-    q_sampled.resize(0);
-    EXPECT_FALSE(oink_->solveIterativeIk(q_, {task}, {posture}, limits_, {}, options));
-    return q_sampled;
-  };
-  const Eigen::VectorXd q_first = solve();
-  ASSERT_EQ(q_first.size(), q_.size());
-  EXPECT_NE(q_first, q_);
-  EXPECT_EQ(posture->target_q, q_first(oink_->q_indices));
-
-  // The sampler draws from the solver's RNG, so its seed reproduces the restart.
-  EXPECT_EQ(solve(), q_first);
+  EXPECT_FALSE(oink_->solveIterativeIk(q_, {task}, {posture}, limits_, {}, options));
+  ASSERT_EQ(q_sampled.size(), q_.size());
+  EXPECT_NE(q_sampled, q_);
+  EXPECT_EQ(posture->target_q, q_sampled(oink_->q_indices));
 }
 
 TEST_F(SolveIterativeIkTest, RestartSamplerFailures) {
@@ -296,8 +289,7 @@ TEST_F(SolveIterativeIkTest, RestartSamplerFailures) {
 
   // A restart without a configuration is skipped, and the next one still runs.
   size_t calls = 0;
-  options.restart_sampler = [&](const Eigen::VectorXd&,
-                                SceneContext&) -> std::optional<Eigen::VectorXd> {
+  options.restart_sampler = [&](const Eigen::VectorXd&) -> std::optional<Eigen::VectorXd> {
     ++calls;
     return std::nullopt;
   };
@@ -307,7 +299,7 @@ TEST_F(SolveIterativeIkTest, RestartSamplerFailures) {
   EXPECT_NE(skipped.error().find("sampler found no configuration"), std::string::npos)
       << skipped.error();
 
-  options.restart_sampler = [](const Eigen::VectorXd& q_start, SceneContext&) {
+  options.restart_sampler = [](const Eigen::VectorXd& q_start) {
     return std::make_optional<Eigen::VectorXd>(q_start.head(q_start.size() - 1));
   };
   const auto wrong_size = oink_->solveIterativeIk(q_, {task}, {}, limits_, {}, options);

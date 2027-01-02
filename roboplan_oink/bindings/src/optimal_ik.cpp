@@ -1,6 +1,4 @@
-#include <functional>
 #include <limits>
-#include <optional>
 
 #include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
@@ -28,16 +26,6 @@
 namespace roboplan {
 
 using namespace nanobind::literals;
-
-namespace {
-
-/// @brief RestartSampler as bound to Python.
-/// @details nanobind copies arguments passed to a Python callback by reference, which a
-/// SceneContext does not allow, but passes pointers without copying.
-using PyRestartSampler =
-    std::function<std::optional<Eigen::VectorXd>(const Eigen::VectorXd&, SceneContext*)>;
-
-}  // namespace
 
 void init_optimal_ik(nanobind::module_& m) {
 
@@ -374,32 +362,12 @@ void init_optimal_ik(nanobind::module_& m) {
       .def_rw("fast_return", &IterativeSolveOptions::fast_return,
               "If true, returns the first configuration within the tolerances; otherwise keeps "
               "iterating while the error still improves.")
-      .def_prop_rw(
-          "restart_sampler",
-          [](const IterativeSolveOptions& self) -> PyRestartSampler {
-            if (!self.restart_sampler) {
-              return {};
-            }
-            return [sampler = self.restart_sampler](const Eigen::VectorXd& q_start,
-                                                    SceneContext* context) {
-              return sampler(q_start, *context);
-            };
-          },
-          [](IterativeSolveOptions& self, PyRestartSampler sampler) {
-            if (!sampler) {
-              self.restart_sampler = {};
-              return;
-            }
-            self.restart_sampler = [sampler = std::move(sampler)](const Eigen::VectorXd& q_start,
-                                                                  SceneContext& context) {
-              return sampler(q_start, &context);
-            };
-          },
-          nanobind::for_setter(nanobind::arg("sampler").none()),
-          "Function of (q_start, context) that samples the full configuration each restart starts "
-          "from, or returns None to skip the restart. Draw from the context's RNG for "
-          "Oink.setRngSeed() to apply, and do not keep the context after returning. If None, all "
-          "the joints of the group are randomized.");
+      .def_rw("restart_sampler", &IterativeSolveOptions::restart_sampler,
+              nanobind::for_setter(nanobind::arg("sampler").none()),
+              "Function of q_start that samples the full configuration each restart starts from, "
+              "or returns None to skip the restart. Oink.setRngSeed() does not apply to it, so "
+              "seed the Scene or SceneContext it samples from instead. If the sampler itself is "
+              "None (the default), all the joints of the group are randomized.");
 
   nanobind::class_<Oink>(m, "Oink", "Optimal Inverse Kinematics solver.")
       .def(nanobind::init<const Scene&, const std::string&>(), nanobind::keep_alive<1, 2>(),

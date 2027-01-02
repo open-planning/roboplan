@@ -238,7 +238,7 @@ def set_fingers(
 class GraspSolver:
     """Solves for ways of picking up the object with both hands and putting it down."""
 
-    def __init__(self, scene: Scene, group_name: str, rng_seed: int):
+    def __init__(self, scene: Scene, group_name: str):
         self.scene = scene
         self.group_name = group_name
         group_info = scene.getJointGroupInfo(group_name)
@@ -257,13 +257,12 @@ class GraspSolver:
         self.pick_options = self.make_ik_options(max_restarts=PICK_RESTARTS)
         # Don't capture self in the sampler, since it owns the options.
         seed_joint_names = self.seed_joint_names
-        self.pick_options.restart_sampler = lambda q_start, context: (
-            context.randomCollisionFreePositions(seed_joint_names, q_start)
+        self.pick_options.restart_sampler = lambda q_start: (
+            scene.randomCollisionFreePositions(seed_joint_names, q_start)
         )
         self.nearby_options = self.make_ik_options(max_restarts=0)
 
         self.oink = Oink(scene, group_name)
-        self.oink.setRngSeed(rng_seed)
         # Stay near the seed of each attempt, restarts included.
         self.posture_task = ConfigurationTask(
             self.oink,
@@ -691,7 +690,7 @@ def main(
     viz.display(q_home)
 
     scene.setRngSeed(rng_seed)
-    grasp_solver = GraspSolver(scene, group_name, rng_seed)
+    grasp_solver = GraspSolver(scene, group_name)
     planner = MotionPlanner(
         scene, viz, group_name, max_planning_time, carry_planning_time, rng_seed
     )

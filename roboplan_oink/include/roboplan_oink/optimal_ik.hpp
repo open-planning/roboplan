@@ -24,13 +24,14 @@ namespace roboplan {
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
 
 /// @brief Samples the configuration that a restart of Oink::solveIterativeIk() starts from.
-/// @details Joints outside the solver's group are not solved for, so they stay as sampled.
+/// @details Joints outside the solver's group are not solved for, so they stay as sampled. Capture
+/// anything else the sampler needs, such as a SceneContext, and seed its RNG separately, since
+/// Oink::setRngSeed() only applies to the default restarts.
 /// @param q_start The full configuration the solve started from (size model.nq).
-/// @param context The solver's context. Draw from its RNG for Oink::setRngSeed() to apply.
 /// @return The full configuration to restart from (size model.nq), or std::nullopt to skip the
 /// restart.
-using RestartSampler = std::function<std::optional<Eigen::VectorXd>(const Eigen::VectorXd& q_start,
-                                                                    SceneContext& context)>;
+using RestartSampler =
+    std::function<std::optional<Eigen::VectorXd>(const Eigen::VectorXd& q_start)>;
 
 /// @brief Options for Oink::solveIterativeIk().
 struct IterativeSolveOptions {
@@ -460,8 +461,8 @@ struct Oink {
   /// restarts from IterativeSolveOptions::restart_sampler, or by default from `q_start` with the
   /// joints of the group randomized; hard constraints such as
   /// RelativePoseConstraint pull the random seed back onto their manifold as the iteration
-  /// proceeds. Collision avoidance is opt-in through a SelfCollisionBarrier. The restarts are drawn
-  /// from the RNG seeded by setRngSeed().
+  /// proceeds. Collision avoidance is opt-in through a SelfCollisionBarrier. The default restarts
+  /// are drawn from the RNG seeded by setRngSeed().
   /// @param q_start The configuration to start from (size model.nq).
   /// @param goal_tasks The tasks whose targets must be reached.
   /// @param extra_tasks Tasks solved alongside the goals but not required to converge (e.g. a

@@ -785,13 +785,13 @@ class IterativeSolveOptions:
     def fast_return(self, arg: bool, /) -> None: ...
 
     @property
-    def restart_sampler(self) -> Callable[[Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], roboplan.core._core_ext.SceneContext], Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None]:
+    def restart_sampler(self) -> Callable[[Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]], Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None]:
         """
-        Function of (q_start, context) that samples the full configuration each restart starts from, or returns None to skip the restart. Draw from the context's RNG for Oink.setRngSeed() to apply, and do not keep the context after returning. If None, all the joints of the group are randomized.
+        Function of q_start that samples the full configuration each restart starts from, or returns None to skip the restart. Oink.setRngSeed() does not apply to it, so seed the Scene or SceneContext it samples from instead. If the sampler itself is None (the default), all the joints of the group are randomized.
         """
 
     @restart_sampler.setter
-    def restart_sampler(self, sampler: Callable[[Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], roboplan.core._core_ext.SceneContext], Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None] | None) -> None: ...
+    def restart_sampler(self, sampler: Callable[[Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]], Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None] | None) -> None: ...
 
 class Oink:
     """Optimal Inverse Kinematics solver."""
