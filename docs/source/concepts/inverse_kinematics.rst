@@ -708,6 +708,7 @@ While collision avoidance during solves is opt-in through a ``SelfCollisionBarri
        constraints=constraints, barriers=barriers, options=options,
    )  # raises RuntimeError if no solution is found
 
-A nullspace ``ConfigurationTask`` with ``retarget_each_attempt=True`` is retargeted to the configuration each attempt starts from, so that it does not pull a restart back towards the start that failed.
+Restarts do not change the target of a nullspace ``ConfigurationTask``.
+To keep a restart near the configuration it starts from, rather than the original target, call the task's ``setTargetConfiguration`` in the ``restart_sampler``.
 A hard ``RelativePoseConstraint`` pulls a random restart back onto its manifold, so a bimanual grasp can be solved with one goal task for one hand and the constraint holding the other.
 ``fast_return=False`` keeps iterating past the tolerances while the error still improves; the Cartesian planner leaves the default ``fast_return=True`` so that each dense path sample stops as soon as it is within tolerance, since further iterations can move a redundant arm far in joint space near a singularity.

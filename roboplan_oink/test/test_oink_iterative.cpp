@@ -253,31 +253,26 @@ TEST_F(SolveIterativeIkTest, RestartsFromBadSeed) {
                 q_goal);
 }
 
-TEST_F(SolveIterativeIkTest, RestartsFromSamplerAndRetargetPosture) {
-  // The goal is unreachable, so every attempt fails and the posture's target ends up as the
-  // configuration that the last restart started from.
-  auto task = frameTask(q_);
-  Eigen::Matrix4d target = task->target_pose.tform;
-  target(2, 3) += 10.0;
-  task->setTargetFrameTransform(target);
-  auto posture = std::make_shared<ConfigurationTask>(
-      *oink_, Eigen::VectorXd::Zero(oink_->q_indices.size()), Eigen::VectorXd::Ones(nv_),
-      ConfigurationTaskOptions{.priority = 2, .retarget_each_attempt = true});
+TEST_F(SolveIterativeIkTest, RestartsFromSampler) {
+  // The start is the bad seed above, and the sampler returns a solution, so the restart must stay
+  // at it.
+  Eigen::VectorXd q_goal = q_;
+  q_goal.head(6) << 1.5, -0.5, 0.5, -0.5, 1.0, 0.0;
+  Eigen::VectorXd q_bad = Eigen::VectorXd::Zero(q_.size());
+  q_bad.head(6) << 0.0, -3.0, 3.0, -3.0, 0.0, 0.0;
 
-  IterativeSolveOptions options{.max_time = 10.0, .max_restarts = 1};
-  SceneContext context(*scene_);
-  context.setRngSeed(42);
-  Eigen::VectorXd q_sampled;
+  IterativeSolveOptions options{.max_iters = 20, .max_time = 10.0, .max_restarts = 1};
+  size_t calls = 0;
   options.restart_sampler = [&](const Eigen::VectorXd& q_start) {
-    EXPECT_EQ(q_start, q_);
-    q_sampled = q_start;
-    context.randomizeJointPositions({"shoulder_lift_joint", "wrist_1_joint"}, q_sampled);
-    return std::make_optional(q_sampled);
+    ++calls;
+    EXPECT_EQ(q_start, q_bad);
+    return std::make_optional(q_goal);
   };
-  EXPECT_FALSE(oink_->solveIterativeIk(q_, {task}, {posture}, limits_, {}, options));
-  ASSERT_EQ(q_sampled.size(), q_.size());
-  EXPECT_NE(q_sampled, q_);
-  EXPECT_EQ(posture->target_q, q_sampled(oink_->q_indices));
+  const auto solution =
+      oink_->solveIterativeIk(q_bad, {frameTask(q_goal)}, {}, limits_, {}, options);
+  ASSERT_TRUE(solution) << solution.error();
+  EXPECT_EQ(calls, 1);
+  EXPECT_LT((*solution - q_goal).norm(), 1e-3);
 }
 
 TEST_F(SolveIterativeIkTest, RestartSamplerFailures) {

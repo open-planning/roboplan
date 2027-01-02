@@ -655,9 +655,6 @@ tl::expected<Eigen::VectorXd, std::string> Oink::solveIterativeIk(
         context_->randomizeJointPositions(joint_names, q);
       }
     }
-    for (const auto& task : tasks) {
-      task->startAttempt(q);
-    }
     double best_error = kInfinity;
     double error = kInfinity;
     size_t stagnant = 0;

@@ -22,11 +22,6 @@ struct ConfigurationTaskOptions {
   /// @brief Priority level (default: 1). Tasks at higher priority numbers are projected
   /// into the nullspace of all lower priority numbers. Must be >= 1.
   int priority = 1;
-
-  /// @brief Whether Oink::solveIterativeIk() sets the target to the configuration each attempt
-  /// starts from, replacing the current one (default: false). As an extra task, this keeps the
-  /// joints that the goals leave free near the start, or near the random seed of each restart.
-  bool retarget_each_attempt = false;
 };
 
 /// @brief Task for tracking a target joint configuration.
@@ -45,10 +40,6 @@ struct ConfigurationTask : public Task {
 
   /// @brief Convergence tolerance for Oink::solveIterativeIk().
   double tolerance;
-
-  /// @brief Whether startAttempt() retargets the task to the configuration the attempt
-  /// starts from.
-  bool retarget_each_attempt;
 
   /// @brief Position indices of the joint group.
   Eigen::VectorXi q_indices;
@@ -93,10 +84,6 @@ struct ConfigurationTask : public Task {
   tl::expected<void, std::string> computeError(const SceneContext& context) override;
 
   double normalizedError() const override;
-
-  /// @brief Sets the target to the group's positions in `q_attempt_start` if
-  /// retarget_each_attempt is set.
-  void startAttempt(const Eigen::VectorXd& q_attempt_start) override;
 
   /// @brief Computes the task Jacobian for the configuration task.
   ///

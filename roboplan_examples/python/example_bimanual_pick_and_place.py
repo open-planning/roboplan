@@ -252,24 +252,34 @@ class GraspSolver:
             name for name in group_info.joint_names if name != BASE_JOINT
         ]
 
-        # Picks restart from random collision-free seeds, but with the base kept in front of the
-        # object. The other solves must stay near their seed, so they don't restart.
-        self.pick_options = self.make_ik_options(max_restarts=PICK_RESTARTS)
-        # Don't capture self in the sampler, since it owns the options.
-        seed_joint_names = self.seed_joint_names
-        self.pick_options.restart_sampler = lambda q_start: (
-            scene.randomCollisionFreePositions(seed_joint_names, q_start)
-        )
-        self.nearby_options = self.make_ik_options(max_restarts=0)
-
         self.oink = Oink(scene, group_name)
-        # Stay near the seed of each attempt, restarts included.
+        # Stay near the seed of each attempt. solve_ik() sets the target for the first one, and
+        # the restart sampler sets it for the restarts.
         self.posture_task = ConfigurationTask(
             self.oink,
             scene.getCurrentJointPositions()[self.q_indices],
             np.full(self.oink.num_variables, POSTURE_WEIGHT),
-            ConfigurationTaskOptions(priority=2, retarget_each_attempt=True),
+            ConfigurationTaskOptions(priority=2),
         )
+
+        # Picks restart from random collision-free seeds, but with the base starting in front of
+        # the object. The other solves must stay near their seed, so they don't restart.
+        self.pick_options = self.make_ik_options(max_restarts=PICK_RESTARTS)
+        # Don't capture self in the sampler, since it owns the options.
+        seed_joint_names = self.seed_joint_names
+        q_indices = self.q_indices
+        posture_task = self.posture_task
+
+        def sample_restart(q_start: np.ndarray) -> np.ndarray | None:
+            q_restart = scene.randomCollisionFreePositions(seed_joint_names, q_start)
+            if q_restart is not None:
+                # Otherwise the posture task would pull the restart back to the first seed.
+                posture_task.setTargetConfiguration(q_restart[q_indices])
+            return q_restart
+
+        self.pick_options.restart_sampler = sample_restart
+        self.nearby_options = self.make_ik_options(max_restarts=0)
+
         lower, upper = scene.getPositionLimitVectors(group_name, collapsed=True)
         margin = JOINT_LIMIT_MARGIN * (upper - lower)
         finite = np.isfinite(margin)  # Leave unlimited joints unlimited.
@@ -317,6 +327,7 @@ class GraspSolver:
                     left_T_right,
                 )
             )
+        self.posture_task.setTargetConfiguration(q_seed)
         try:
             q = self.oink.solveIterativeIk(
                 self.scene.toFullJointPositions(self.group_name, q_seed),

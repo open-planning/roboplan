@@ -114,10 +114,6 @@ struct Task {
   /// value of at most 1 means the task is reached. Used by Oink::solveIterativeIk().
   virtual double normalizedError() const = 0;
 
-  /// @brief Called by Oink::solveIterativeIk() at the start of each attempt, restarts included.
-  /// @param q_attempt_start The full configuration the attempt starts from (size model.nq).
-  virtual void startAttempt(const Eigen::VectorXd& /*q_attempt_start*/) {}
-
   /// @brief Compute QP objective matrices (H, c) for this task.
   ///
   /// Computes the contribution of this task to the quadratic program objective:

@@ -10,8 +10,7 @@ ConfigurationTask::ConfigurationTask(const Oink& oink, const Eigen::VectorXd& ta
     : Task(options.priority, createWeightMatrix(joint_weights), options.task_gain,
            options.lm_damping),
       target_q(target_q), joint_weights(joint_weights), tolerance(options.tolerance),
-      retarget_each_attempt(options.retarget_each_attempt), q_indices(oink.q_indices),
-      v_indices(oink.v_indices) {
+      q_indices(oink.q_indices), v_indices(oink.v_indices) {
   if (joint_weights.size() != oink.num_variables) {
     throw std::invalid_argument(
         "ConfigurationTask: joint_weights size (" + std::to_string(joint_weights.size()) +
@@ -67,12 +66,6 @@ tl::expected<void, std::string> ConfigurationTask::computeError(const SceneConte
 double ConfigurationTask::normalizedError() const {
   // Joints with zero weight are not tracked, so they do not count against convergence.
   return (joint_weights.array() > 0.0).select(error_container, 0.0).norm() / tolerance;
-}
-
-void ConfigurationTask::startAttempt(const Eigen::VectorXd& q_attempt_start) {
-  if (retarget_each_attempt) {
-    target_q = q_attempt_start(q_indices);
-  }
 }
 
 tl::expected<void, std::string>

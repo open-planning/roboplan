@@ -161,7 +161,7 @@ class FrameTask(Task):
 class ConfigurationTaskOptions:
     """Parameters for ConfigurationTask."""
 
-    def __init__(self, task_gain: float = 1.0, lm_damping: float = 0.0, tolerance: float = 0.001, priority: int = 1, retarget_each_attempt: bool = False) -> None: ...
+    def __init__(self, task_gain: float = 1.0, lm_damping: float = 0.0, tolerance: float = 0.001, priority: int = 1) -> None: ...
 
     @property
     def task_gain(self) -> float:
@@ -195,15 +195,6 @@ class ConfigurationTaskOptions:
     @priority.setter
     def priority(self, arg: int, /) -> None: ...
 
-    @property
-    def retarget_each_attempt(self) -> bool:
-        """
-        Whether solveIterativeIk() sets the target to the configuration each attempt starts from, replacing the current one.
-        """
-
-    @retarget_each_attempt.setter
-    def retarget_each_attempt(self, arg: bool, /) -> None: ...
-
 class ConfigurationTask(Task):
     """Task to reach a target joint configuration."""
 
@@ -222,15 +213,6 @@ class ConfigurationTask(Task):
 
     @joint_weights.setter
     def joint_weights(self, arg: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')], /) -> None: ...
-
-    @property
-    def retarget_each_attempt(self) -> bool:
-        """
-        Whether solveIterativeIk() sets the target to the configuration each attempt starts from.
-        """
-
-    @retarget_each_attempt.setter
-    def retarget_each_attempt(self, arg: bool, /) -> None: ...
 
     def setTargetConfiguration(self, target: Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]) -> None:
         """

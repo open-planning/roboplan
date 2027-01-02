@@ -12,8 +12,6 @@ from roboplan.core import (
 )
 from roboplan.example_models import get_package_models_dir, get_package_share_dir
 from roboplan.optimal_ik import (
-    ConfigurationTask,
-    ConfigurationTaskOptions,
     FrameTask,
     IterativeSolveOptions,
     Oink,
@@ -29,45 +27,35 @@ def test_solve_iterative_ik_restart_options() -> None:
     scene = Scene("test_scene", description)
     scene.importSrdf((model_dir / "ur5_gripper.srdf").read_text())
     oink = Oink(scene, "arm")
-    scene.setRngSeed(42)
-    q_arm = np.array([0.0, -1.0, 1.0, -1.5, -1.5, 0.0])
-    q_start = scene.toFullJointPositions("arm", q_arm)
 
-    # The goal is out of reach, so every attempt fails.
-    tform = scene.forwardKinematics(q_start, "tool0")
-    tform[2, 3] += 10.0
-    goal = FrameTask(oink, scene, CartesianConfiguration("", "tool0", tform))
-    posture = ConfigurationTask(
-        oink,
-        np.zeros(6),
-        np.ones(6),
-        ConfigurationTaskOptions(priority=2, retarget_each_attempt=True),
+    # The velocity limit keeps one iteration from getting from the start to the goal.
+    q_start = scene.toFullJointPositions(
+        "arm", np.array([0.0, -3.0, 3.0, -3.0, 0.0, 0.0])
     )
-
+    q_goal = scene.toFullJointPositions(
+        "arm", np.array([1.5, -0.5, 0.5, -0.5, 1.0, 0.0])
+    )
+    tform = scene.forwardKinematics(q_goal, "tool0")
+    goal = FrameTask(oink, scene, CartesianConfiguration("", "tool0", tform))
     limits = [VelocityLimit(oink, 1.0, np.full(6, 0.5))]
 
     options = IterativeSolveOptions()
+    options.max_iters = 1
     options.max_time = 10.0
     options.max_restarts = 1
     assert options.restart_sampler is None
-    sampled = []
+    q_starts = []
 
     def sample_restart(q: np.ndarray) -> np.ndarray | None:
-        np.testing.assert_array_equal(q, q_start)
-        sampled.append(
-            scene.randomCollisionFreePositions(scene.getJointNames()[1:6], q)
-        )
-        return sampled[-1]
+        q_starts.append(q)
+        return q_goal
 
+    # The sampler returns a solution, so the restart must stay at it.
     options.restart_sampler = sample_restart
-    with pytest.raises(RuntimeError, match="failed within 2 attempts"):
-        oink.solveIterativeIk(q_start, [goal], [posture], limits, options=options)
-
-    # The posture was retargeted to the restart, which came from the sampler.
-    assert len(sampled) == 1
-    np.testing.assert_array_equal(posture.target_q, sampled[0][oink.q_indices])
-    assert posture.target_q[0] == q_arm[0]
-    assert np.all(posture.target_q[1:] != q_arm[1:])
+    solution = oink.solveIterativeIk(q_start, [goal], [], limits, options=options)
+    assert len(q_starts) == 1
+    np.testing.assert_array_equal(q_starts[0], q_start)
+    np.testing.assert_allclose(solution, q_goal, atol=1e-3)
 
     # Errors in the sampler reach the caller, and None restores the default.
     def failing_sampler(q: np.ndarray) -> None:
@@ -75,6 +63,6 @@ def test_solve_iterative_ik_restart_options() -> None:
 
     options.restart_sampler = failing_sampler
     with pytest.raises(ValueError, match="sampler error"):
-        oink.solveIterativeIk(q_start, [goal], [posture], limits, options=options)
+        oink.solveIterativeIk(q_start, [goal], [], limits, options=options)
     options.restart_sampler = None
     assert options.restart_sampler is None
