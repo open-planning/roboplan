@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Annotated, overload
 
 import numpy
@@ -765,6 +765,15 @@ class IterativeSolveOptions:
 
     @fast_return.setter
     def fast_return(self, arg: bool, /) -> None: ...
+
+    @property
+    def restart_sampler(self) -> Callable[[Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]], Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None]:
+        """
+        Function of q_start that samples the full configuration each restart starts from, or returns None to skip the restart. Oink.setRngSeed() does not apply to it, so seed the Scene or SceneContext it samples from instead. If the sampler itself is None (the default), all the joints of the group are randomized.
+        """
+
+    @restart_sampler.setter
+    def restart_sampler(self, sampler: Callable[[Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')]], Annotated[NDArray[numpy.float64], dict(shape=(None,), order='C')] | None] | None) -> None: ...
 
 class Oink:
     """Optimal Inverse Kinematics solver."""

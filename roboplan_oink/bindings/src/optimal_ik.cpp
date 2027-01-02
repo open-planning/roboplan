@@ -2,6 +2,7 @@
 
 #include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/function.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
@@ -353,7 +354,13 @@ void init_optimal_ik(nanobind::module_& m) {
               "pair.")
       .def_rw("fast_return", &IterativeSolveOptions::fast_return,
               "If true, returns the first configuration within the tolerances; otherwise keeps "
-              "iterating while the error still improves.");
+              "iterating while the error still improves.")
+      .def_rw("restart_sampler", &IterativeSolveOptions::restart_sampler,
+              nanobind::for_setter(nanobind::arg("sampler").none()),
+              "Function of q_start that samples the full configuration each restart starts from, "
+              "or returns None to skip the restart. Oink.setRngSeed() does not apply to it, so "
+              "seed the Scene or SceneContext it samples from instead. If the sampler itself is "
+              "None (the default), all the joints of the group are randomized.");
 
   nanobind::class_<Oink>(m, "Oink", "Optimal Inverse Kinematics solver.")
       .def(nanobind::init<const Scene&, const std::string&>(), nanobind::keep_alive<1, 2>(),

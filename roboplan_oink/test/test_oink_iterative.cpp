@@ -253,6 +253,55 @@ TEST_F(SolveIterativeIkTest, RestartsFromBadSeed) {
                 q_goal);
 }
 
+TEST_F(SolveIterativeIkTest, RestartsFromSampler) {
+  // The start is the bad seed above, and the sampler returns a solution, so the restart must stay
+  // at it.
+  Eigen::VectorXd q_goal = q_;
+  q_goal.head(6) << 1.5, -0.5, 0.5, -0.5, 1.0, 0.0;
+  Eigen::VectorXd q_bad = Eigen::VectorXd::Zero(q_.size());
+  q_bad.head(6) << 0.0, -3.0, 3.0, -3.0, 0.0, 0.0;
+
+  IterativeSolveOptions options{.max_iters = 20, .max_time = 10.0, .max_restarts = 1};
+  size_t calls = 0;
+  options.restart_sampler = [&](const Eigen::VectorXd& q_start) {
+    ++calls;
+    EXPECT_EQ(q_start, q_bad);
+    return std::make_optional(q_goal);
+  };
+  const auto solution =
+      oink_->solveIterativeIk(q_bad, {frameTask(q_goal)}, {}, limits_, {}, options);
+  ASSERT_TRUE(solution) << solution.error();
+  EXPECT_EQ(calls, 1);
+  EXPECT_LT((*solution - q_goal).norm(), 1e-3);
+}
+
+TEST_F(SolveIterativeIkTest, RestartSamplerFailures) {
+  auto task = frameTask(q_);
+  Eigen::Matrix4d target = task->target_pose.tform;
+  target(2, 3) += 10.0;
+  task->setTargetFrameTransform(target);
+  IterativeSolveOptions options{.max_time = 10.0, .max_restarts = 3};
+
+  // A restart without a configuration is skipped, and the next one still runs.
+  size_t calls = 0;
+  options.restart_sampler = [&](const Eigen::VectorXd&) -> std::optional<Eigen::VectorXd> {
+    ++calls;
+    return std::nullopt;
+  };
+  const auto skipped = oink_->solveIterativeIk(q_, {task}, {}, limits_, {}, options);
+  ASSERT_FALSE(skipped);
+  EXPECT_EQ(calls, options.max_restarts);
+  EXPECT_NE(skipped.error().find("sampler found no configuration"), std::string::npos)
+      << skipped.error();
+
+  options.restart_sampler = [](const Eigen::VectorXd& q_start) {
+    return std::make_optional<Eigen::VectorXd>(q_start.head(q_start.size() - 1));
+  };
+  const auto wrong_size = oink_->solveIterativeIk(q_, {task}, {}, limits_, {}, options);
+  ASSERT_FALSE(wrong_size);
+  EXPECT_NE(wrong_size.error().find("expected"), std::string::npos) << wrong_size.error();
+}
+
 TEST_F(SolveIterativeIkTest, UnreachableGoalFails) {
   auto task = frameTask(q_);
   Eigen::Matrix4d target = task->target_pose.tform;

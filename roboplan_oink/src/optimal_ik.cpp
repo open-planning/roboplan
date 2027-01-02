@@ -634,7 +634,26 @@ tl::expected<Eigen::VectorXd, std::string> Oink::solveIterativeIk(
   std::string last_error;
   for (size_t attempt = 0; attempt <= options.max_restarts; ++attempt) {
     if (attempt > 0) {
-      context_->randomizeJointPositions(joint_names, q);
+      if (options.restart_sampler) {
+        const auto q_restart = options.restart_sampler(q_start);
+        if (!q_restart) {
+          // Skipping the attempt also skips the timeout check between its steps.
+          if (std::chrono::steady_clock::now() - start_time > timeout) {
+            return tl::make_unexpected("Iterative IK solve timed out");
+          }
+          last_error = "the restart sampler found no configuration";
+          continue;
+        }
+        if (q_restart->size() != q_start.size()) {
+          return tl::make_unexpected("The restart sampler returned " +
+                                     std::to_string(q_restart->size()) + " positions, expected " +
+                                     std::to_string(q_start.size()));
+        }
+        q = *q_restart;
+      } else {
+        q = q_start;
+        context_->randomizeJointPositions(joint_names, q);
+      }
     }
     double best_error = kInfinity;
     double error = kInfinity;

@@ -685,7 +685,10 @@ Iterative Solves
 
 ``solveIk`` computes one step.
 ``solveIterativeIk`` repeats it from a start configuration until every *goal task* is within its own tolerance, every constraint's ``computeViolation`` is within tolerance, and every barrier is non-negative.
-It restarts from a random configuration when the error stops improving short of that.
+When the error stops improving short of that, it restarts from the start configuration with the joints of the group randomized.
+To choose the restarts instead (e.g., to keep a mobile base near the start, or to only restart from collision-free configurations), set ``restart_sampler`` to a function that returns the full configuration to restart from.
+The function can return ``None`` if it finds no suitable configuration, as ``randomCollisionFreePositions`` does, which uses up that restart and moves on to the next.
+``Oink.setRngSeed`` only seeds the default restarts, so seed the ``Scene`` or ``SceneContext`` that the function samples from separately.
 Each task reports its progress through ``normalizedError``, its error divided by its own tolerances (e.g., ``position_tolerance`` and ``orientation_tolerance`` on a ``FrameTask``), so a value of at most 1 means reached; a custom task implements this alongside ``computeError``.
 Tasks that only regularize, such as a nullspace ``ConfigurationTask``, go in ``extra_tasks`` so they are solved but not required to converge.
 While collision avoidance during solves is opt-in through a ``SelfCollisionBarrier``, this barrier only evaluates its closest pairs, so ``check_collisions=True`` adds a full collision check of the solution.
@@ -696,10 +699,16 @@ While collision avoidance during solves is opt-in through a ``SelfCollisionBarri
 
    options = IterativeSolveOptions()
    options.max_restarts = 5
+   # Keep the base at the start, and randomize the arm until it is collision-free.
+   options.restart_sampler = lambda q_start: (
+       scene.randomCollisionFreePositions(arm_joint_names, q_start)
+   )
    q_solution = oink.solveIterativeIk(
        q_start, [frame_task], extra_tasks=[posture_task],
        constraints=constraints, barriers=barriers, options=options,
    )  # raises RuntimeError if no solution is found
 
+Restarts do not change the target of a nullspace ``ConfigurationTask``.
+To keep a restart near the configuration it starts from, rather than the original target, call the task's ``setTargetConfiguration`` in the ``restart_sampler``.
 A hard ``RelativePoseConstraint`` pulls a random restart back onto its manifold, so a bimanual grasp can be solved with one goal task for one hand and the constraint holding the other.
 ``fast_return=False`` keeps iterating past the tolerances while the error still improves; the Cartesian planner leaves the default ``fast_return=True`` so that each dense path sample stops as soon as it is within tolerance, since further iterations can move a redundant arm far in joint space near a singularity.
