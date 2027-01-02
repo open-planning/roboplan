@@ -20,6 +20,9 @@
 
   <depend>roboplan_common</depend>
 
+  <!-- Needed by consumers to process the bundled .xacro models. -->
+  <exec_depend>xacro</exec_depend>
+
   <export>
     <build_type>ament_cmake</build_type>
   </export>

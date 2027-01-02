@@ -67,3 +67,47 @@ def test_line_near_wrist_singularity_stays_on_line(fr3_scene: Scene) -> None:
             np.linalg.norm(offset - np.dot(offset, line) * line)
             <= 2.0 * POSITION_TOLERANCE
         )
+
+
+def short_line(scene: Scene, q_full: np.ndarray) -> CartesianPath:
+    start = scene.forwardKinematics(q_full, TIP, BASE)
+    goal = start.copy()
+    goal[0, 3] += 0.02
+    return CartesianPath([BASE], [TIP], [[start, goal]])
+
+
+@pytest.mark.parametrize(
+    "field,value,message",
+    [
+        ("velocity_scale", 1.5, "velocity_scale must be in the interval"),
+        ("acceleration_scale", 0.0, "acceleration_scale must be in the interval"),
+        ("position_tolerance", 0.0, "must be strictly positive"),
+        ("corner_tolerance", -0.01, "corner_tolerance must be non-negative"),
+    ],
+)
+def test_plan_rejects_invalid_options(
+    fr3_scene: Scene, field: str, value: float, message: str
+) -> None:
+    options = CartesianPlannerOptions(group_name=GROUP)
+    setattr(options, field, value)
+    planner = CartesianPathPlanner(fr3_scene, options)
+    q_full = fr3_scene.getCurrentJointPositions()
+    with pytest.raises(RuntimeError, match=message):
+        planner.plan(
+            short_line(fr3_scene, q_full),
+            JointConfiguration(fr3_scene.getJointNames(), q_full),
+        )
+
+
+def test_plan_rejects_partial_start_configuration(fr3_scene: Scene) -> None:
+    planner = CartesianPathPlanner(fr3_scene, CartesianPlannerOptions(group_name=GROUP))
+    q_full = fr3_scene.getCurrentJointPositions()
+    q_group = q_full[fr3_scene.getJointGroupInfo(GROUP).q_indices]
+    assert len(q_group) < len(q_full)
+    with pytest.raises(
+        RuntimeError, match="q_start must be a full model configuration"
+    ):
+        planner.plan(
+            short_line(fr3_scene, q_full),
+            JointConfiguration(fr3_scene.getJointNames(), q_group),
+        )
