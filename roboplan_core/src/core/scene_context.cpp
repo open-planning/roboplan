@@ -21,12 +21,22 @@
 #include <roboplan/core/scene.hpp>
 #include <roboplan/core/scene_utils.hpp>
 
+#include "collision_margins.hpp"
+
 namespace roboplan {
 
 namespace {
 
 /// Tolerance on |normal| - 1 for accepting coal's contact normal as a valid unit vector.
 constexpr double kUnitNormalTolerance = 1.0e-6;
+
+// Pinocchio skips disabled pairs without clearing their last collision result.
+bool isPairActive(const pinocchio::GeometryModel& model, const pinocchio::GeometryData& data,
+                  std::size_t k) {
+  const auto& pair = model.collisionPairs[k];
+  return data.activeCollisionPairs[k] && !model.geometryObjects[pair.first].disableCollision &&
+         !model.geometryObjects[pair.second].disableCollision;
+}
 
 }  // namespace
 
@@ -43,6 +53,10 @@ SceneContext::SceneContext(const Scene& scene)
   aabb_objects_.reserve(collision_model_.geometryObjects.size());
   for (const auto& geom_obj : collision_model_.geometryObjects) {
     aabb_objects_.emplace_back(geom_obj.geometry, /*compute_local_aabb=*/false);
+  }
+  for (std::size_t k = 0; k < collision_model_.collisionPairs.size(); ++k) {
+    geom_data_.collisionRequests[k].security_margin =
+        scene.getCollisionData().collisionRequests[k].security_margin;
   }
   collision_pair_order_.resize(collision_model_.collisionPairs.size());
   std::iota(collision_pair_order_.begin(), collision_pair_order_.end(), 0);
@@ -66,6 +80,18 @@ void SceneContext::checkGeometryCurrent(const char* what) const {
       "geometry or changing collision pairs.");
 }
 
+tl::expected<void, std::string>
+SceneContext::setCollisionMargins(double default_margin,
+                                  const std::map<std::string, double>& overrides) {
+  checkGeometryCurrent("setCollisionMargins");
+  const auto margins = detail::resolveCollisionMargins(scene_, default_margin, overrides);
+  if (!margins) {
+    return tl::make_unexpected(margins.error());
+  }
+  detail::applyCollisionMargins(collision_model_, geom_data_, default_margin, *margins);
+  return {};
+}
+
 bool SceneContext::hasCollisions(const Eigen::VectorXd& q, const bool debug) const {
   checkGeometryCurrent("hasCollisions");
   if (!debug) {
@@ -73,13 +99,19 @@ bool SceneContext::hasCollisions(const Eigen::VectorXd& q, const bool debug) con
     // robot scene, this beats maintaining an AABB tree using Pinocchio's broadphase manager.
     updateWorldAABBs(q);
     const auto& pairs = collision_model_.collisionPairs;
-    const auto& geoms = collision_model_.geometryObjects;
     for (auto it = collision_pair_order_.begin(); it != collision_pair_order_.end(); ++it) {
       const auto k = *it;
       const auto& pair = pairs[k];
-      if (!geom_data_.activeCollisionPairs[k] || geoms[pair.first].disableCollision ||
-          geoms[pair.second].disableCollision ||
-          !aabb_objects_[pair.first].getAABB().overlap(aabb_objects_[pair.second].getAABB())) {
+      if (!isPairActive(collision_model_, geom_data_, k)) {
+        continue;
+      }
+      // Use the narrow phase's request. Coal's break distance keeps borderline pairs
+      // even if rounding makes the AABB gap slightly larger than the margin.
+      const auto& a = aabb_objects_[pair.first].getAABB();
+      const auto& b = aabb_objects_[pair.second].getAABB();
+      const auto& request = geom_data_.collisionRequests[k];
+      coal::CoalScalar squared_distance_lower_bound;
+      if (!a.overlap(b, request, squared_distance_lower_bound)) {
         continue;
       }
       if (pinocchio::computeCollision(collision_model_, geom_data_, k)) {
@@ -100,24 +132,18 @@ bool SceneContext::hasCollisions(const Eigen::VectorXd& q, const bool debug) con
 std::vector<std::pair<std::string, std::string>>
 SceneContext::getCollidingPairs(const Eigen::VectorXd& q) const {
   checkGeometryCurrent("getCollidingPairs");
-  pinocchio::updateGeometryPlacements(model_, data_, collision_model_, geom_data_, q);
   pinocchio::computeCollisions(model_, data_, collision_model_, geom_data_, q,
                                /*stop_at_first_collision=*/false);
-
-  // URDF geometries are named "<link>_<index>". Anything else is an object added to the scene.
-  const auto body_name = [&](const pinocchio::GeomIndex index) -> const std::string& {
-    const auto& geometry = collision_model_.geometryObjects.at(index);
-    const auto& link = model_.frames.at(geometry.parentFrame).name;
-    return geometry.name.rfind(link, 0) == 0 ? link : geometry.name;
-  };
 
   // Several geometry pairs can join the same two bodies, in either order: sorting the names of
   // each pair lets the set merge them.
   std::set<std::pair<std::string, std::string>> pairs;
   for (size_t k = 0; k < collision_model_.collisionPairs.size(); ++k) {
-    if (geom_data_.collisionResults.at(k).isCollision()) {
+    if (geom_data_.collisionResults.at(k).isCollision() &&
+        isPairActive(collision_model_, geom_data_, k)) {
       const auto& cp = collision_model_.collisionPairs.at(k);
-      const auto [body1, body2] = std::minmax(body_name(cp.first), body_name(cp.second));
+      const auto [body1, body2] = std::minmax(detail::collisionBodyName(scene_, cp.first),
+                                              detail::collisionBodyName(scene_, cp.second));
       pairs.emplace(body1, body2);
     }
   }

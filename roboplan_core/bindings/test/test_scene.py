@@ -366,6 +366,56 @@ def test_get_colliding_pairs(test_scene: Scene) -> None:
     assert not test_scene.hasCollisions(q)
 
 
+@pytest.fixture
+def clearance_scene() -> Scene:
+    scene = Scene("clearance", loadUrdfSceneDescriptionFromXml(URDF))
+    pose = np.eye(4)
+    scene.addSphereGeometry("link1_tool", "link1", Sphere(0.05), pose, np.ones(4))
+    pose[0, 3] = 0.105  # 5 mm between the surfaces.
+    scene.addSphereGeometry("fixture", "universe", Sphere(0.05), pose, np.ones(4))
+    return scene
+
+
+def test_collision_margins(clearance_scene: Scene) -> None:
+    scene = clearance_scene
+    q = scene.getCurrentJointPositions()
+    exact = SceneContext(scene)
+    scene.setCollisionMargins(0.01)
+    assert scene.hasCollisions(q)
+    assert scene.getCollidingPairs(q) == [("fixture", "link1_tool")]
+    assert not exact.hasCollisions(q)
+
+    context = SceneContext(scene)
+    assert context.hasCollisions(q)
+    assert context.getCollidingPairs(q) == scene.getCollidingPairs(q)
+    context.setCollisionMargins(0.01, {"fixture": 0.002})
+    assert not context.hasCollisions(q)
+    assert not context.getCollidingPairs(q)
+    assert scene.hasCollisions(q)
+
+    # The larger of two overrides wins, regardless of pair order.
+    scene.setCollisionMargins(0.0, {"fixture": 0.002, "link1_tool": 0.01})
+    assert scene.hasCollisions(q)
+    assert SceneContext(scene).hasCollisions(q)
+    scene.setCollisionMargins(0.0)
+    assert not scene.hasCollisions(q)
+
+
+def test_invalid_collision_margins(clearance_scene: Scene) -> None:
+    scene = clearance_scene
+    q = scene.getCurrentJointPositions()
+    for target in (scene, SceneContext(scene)):
+        target.setCollisionMargins(0.01)
+        for invalid in (-1.0, np.inf, np.nan):
+            with pytest.raises(RuntimeError, match="margin"):
+                target.setCollisionMargins(invalid)
+            with pytest.raises(RuntimeError, match="margin"):
+                target.setCollisionMargins(0.0, {"fixture": invalid})
+        with pytest.raises(RuntimeError, match="typo"):
+            target.setCollisionMargins(0.0, {"fixture": 0.0, "typo": 0.02})
+        assert target.hasCollisions(q)
+
+
 def test_add_geometry_with_allowed_collision_bodies(test_scene: Scene) -> None:
     q = np.zeros(6)
     color = np.array([0.5, 0.5, 0.5, 0.5])
@@ -571,6 +621,7 @@ def test_mjcf_scene(tmp_path: Path) -> None:
         """
         <mujoco model="robot">
           <worldbody>
+            <geom name="fixture" type="sphere" size="0.1" pos="0.205 0 0"/>
             <body name="base">
               <joint name="joint1" type="hinge" axis="0 0 1"/>
               <geom type="box" size="0.1 0.1 0.1"/>
@@ -581,6 +632,12 @@ def test_mjcf_scene(tmp_path: Path) -> None:
     )
     scene = Scene("test_scene", loadMjcfModel(mjcf_path))
     assert scene.getJointNames() == ["joint1"]
+
+    # The fixture belongs to the MJCF world, so it keeps its name.
+    q = scene.getCurrentJointPositions()
+    assert not scene.hasCollisions(q)
+    scene.setCollisionMargins(0.0, {"fixture": 0.01})
+    assert scene.getCollidingPairs(q) == [("base", "fixture")]
 
 
 def test_scene_without_srdf() -> None:

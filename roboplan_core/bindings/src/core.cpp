@@ -1,4 +1,5 @@
 #include <limits>
+#include <map>
 #include <optional>
 
 #include <nanobind/eigen/dense.h>
@@ -254,11 +255,17 @@ void init_core_scene(nanobind::module_& m) {
            "Generates random collision-free positions, randomizing only the specified joints and "
            "taking all others from the reference configuration.",
            "joint_names"_a, "q_reference"_a, "max_samples"_a = 1000)
+      .def("setCollisionMargins", unwrap_expected(&Scene::setCollisionMargins),
+           "Sets collision clearances in meters for the scene and future contexts. "
+           "Each call replaces the current settings. An override by link or object name "
+           "replaces the default. If both bodies have overrides, the larger one applies.",
+           "default_margin"_a, "overrides"_a = std::map<std::string, double>{})
       .def("hasCollisions", &Scene::hasCollisions,
            "Checks collisions at specified joint positions.", "q"_a, "debug"_a = false)
       .def("getCollidingPairs", &Scene::getCollidingPairs,
            "Finds every colliding body pair at specified joint positions, as (body1, body2) tuples "
-           "named as setCollisions() accepts them. The two names of a pair are in sorted order "
+           "named as setCollisionMargins() accepts them. The two names of a pair are in sorted "
+           "order "
            "and the list is sorted without duplicates.",
            "q"_a)
       .def("isValidConfiguration", &Scene::isValidConfiguration,
@@ -445,7 +452,7 @@ void init_core_scene(nanobind::module_& m) {
 
   nanobind::class_<SceneContext>(
       m, "SceneContext",
-      "Per-thread scratch for scene queries: Pinocchio data, geometry data, the broadphase tree, "
+      "Per-thread scratch for scene queries: Pinocchio data, geometry data, world AABBs, "
       "a random number generator, and a current configuration.\n\n"
       "Each method is the Scene query of the same name, run against this context's private "
       "scratch; give each thread its own. Adding or removing geometry, or changing collision "
@@ -454,8 +461,15 @@ void init_core_scene(nanobind::module_& m) {
       // The context borrows the scene (and its model and geometry model) by reference.
       .def(nanobind::init<const Scene&>(), nanobind::keep_alive<1, 2>(), "scene"_a,
            "Builds a context over `scene`'s current collision geometry.")
+      .def("setCollisionMargins", unwrap_expected(&SceneContext::setCollisionMargins),
+           "Sets collision clearances in meters for this context only. "
+           "Each call replaces the current settings. An override by link or object name "
+           "replaces the default. If both bodies have overrides, the larger one applies.",
+           "default_margin"_a, "overrides"_a = std::map<std::string, double>{})
       .def("hasCollisions", &SceneContext::hasCollisions,
            "Checks collisions at the given joint positions.", "q"_a, "debug"_a = false)
+      .def("getCollidingPairs", &SceneContext::getCollidingPairs,
+           "Finds all colliding body pairs using this context's margins.", "q"_a)
       .def("computeDistances", &SceneContext::computeDistances,
            "Computes the distance for every active collision pair into this context's data.", "q"_a,
            "broadphase_margin"_a = std::optional<double>())
