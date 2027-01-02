@@ -58,7 +58,27 @@ If something goes wrong, please don't return placeholder data or silently skip a
 Before adding a new third-party dependency (via ``FetchContent``, ``find_package``, or vendored), please check with the maintainers first.
 As a rule of thumb, it should be easily available on conda-forge or the ROS buildfarm, so that users can avoid building from source.
 
+When calling Pinocchio, ProxSuite, Eigen, or toppra, check the signature in the installed headers (e.g., ``.pixi/envs/default/include``) rather than relying on memory.
+
 Finally, don't loosen a tolerance or assertion just to get a test to pass, and make sure to test error paths and boundary cases too.
+New options should be validated like the existing ones, with a test for each bound.
+
+
+Package Notes
+-------------
+
+Invariants that are easy to break when changing a specific package.
+
+- ``roboplan_rrt``: RRT-Connect, RRT*, and ``fast_return`` are combinable ``RRTOptions`` on the single ``RRT`` class.
+  nanoflann is a private dependency and must not appear in the public headers.
+- ``roboplan_toppra``: spline fitting modes are ``SplineFittingMode`` values on the single ``PathParameterizerTOPPRA`` class.
+  Upstream toppra types appear in ``toppra.hpp``, so changing them changes the public API.
+- ``roboplan_oink``: ProxSuite is a private dependency and must not appear in the public headers.
+  ``Oink`` and each barrier use their own ``pinocchio::Data`` (through a ``SceneContext``), never the ``Scene``'s.
+  Only warm start ProxQP from a successful solve.
+- ``roboplan_cartesian_planning``: depends on ``roboplan_oink`` and ``roboplan_toppra``, not ``roboplan_simple_ik``.
+  The OInK solver and TOPP-RA parameterizer are built once in the constructor and reused across ``plan()`` calls.
+  Extend the existing retry loops in ``cartesian_path_planner.cpp`` rather than adding new retry layers.
 
 
 Running Tests and Generating Documentation

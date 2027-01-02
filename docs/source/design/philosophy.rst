@@ -22,6 +22,9 @@ It is strongly recommended that implementations use these data types in their in
 This does mean that switching to different planners (for example) requires changing your code.
 But, grounded in a decade of experience developing runtime-configurable systems, we consider this worthwhile to keep the codebase simple and flexible.
 
+In the same spirit, variants of an algorithm are options on its existing class rather than new classes, and new types should reuse the standard data types instead of duplicating them.
+Abstract base classes are used only as an algorithm's own building blocks (such as the tasks, constraints, and barriers of the OInK solver), not as plugin interfaces.
+
 
 Middleware is optional
 ----------------------
